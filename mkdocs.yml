@@ -1,6 +1,6 @@
 site_name: BabelDOC Desktop
 site_description: 预览、选页并批量翻译 PDF，生成双语对照或单语译文
-site_url: https://chenjiexu.github.io/babeldoc-desktop/
+site_url: https://babeldoc.xiaolaohu.space/
 repo_url: https://github.com/ChenjieXu/babeldoc-desktop
 repo_name: ChenjieXu/babeldoc-desktop
 edit_uri: edit/master/docs/
@@ -48,7 +48,7 @@ nav:
       - 开发指南: development.md
       - 本机集成验证: integration-testing.md
       - 维护者发布: RELEASING.md
-  - 开源项目文档: https://chenjiexu.github.io/docs/
+  - 开源项目文档: https://docs.xiaolaohu.space/
 
 plugins:
   - search:

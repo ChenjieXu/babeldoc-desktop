@@ -63,8 +63,6 @@ class ReleaseConfigurationTests(unittest.TestCase):
         self.assertIn("git tag -a", release_guide)
 
     def test_pages_build_and_deployment_are_separate(self):
-        mkdocs = (PROJECT_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
-        self.assertIn("site_url: https://chenjiexu.github.io/babeldoc-desktop/", mkdocs)
         workflow = (PROJECT_ROOT / ".github/workflows/pages.yml").read_text(
             encoding="utf-8"
         )
@@ -83,14 +81,21 @@ class ReleaseConfigurationTests(unittest.TestCase):
         self.assertIn("actions/deploy-pages@", deploy)
         self.assertNotIn("actions/checkout@", deploy)
 
-    def test_public_links_use_the_pages_project_url(self):
-        url = "https://chenjiexu.github.io/babeldoc-desktop/"
+    def test_public_links_use_the_custom_domain(self):
+        url = "https://babeldoc.xiaolaohu.space/"
+        mkdocs = (PROJECT_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+        self.assertIn(f"site_url: {url}", mkdocs.splitlines())
+        self.assertIn("开源项目文档: https://docs.xiaolaohu.space/", mkdocs)
+        guide = (PROJECT_ROOT / "docs/development.md").read_text(encoding="utf-8")
+        self.assertIn(f"({url})", guide)
         with (PROJECT_ROOT / "pyproject.toml").open("rb") as stream:
             self.assertEqual(tomllib.load(stream)["project"]["urls"]["Documentation"], url)
         for name in ("README.md", "README.en.md"):
             with self.subTest(name=name):
                 readme = (PROJECT_ROOT / name).read_text(encoding="utf-8")
                 self.assertIn(f'href="{url}"', readme)
+                self.assertIn(f"({url}assets/field-notes.pdf)", readme)
+                self.assertIn(f"({url}assets/field-terms.csv)", readme)
                 self.assertNotIn("babeldoc-desktop.readthedocs.io", readme)
         changes = (PROJECT_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn(f"({url}getting-started/)", changes)

@@ -2,7 +2,7 @@
   <img src="docs/assets/logo.png" width="86" alt="" />
   <h1>BabelDOC Desktop</h1>
   <p><strong>Preview a page, check the translation, then process the rest of your PDFs.</strong></p>
-  <p><a href="README.md">简体中文</a> · <a href="https://github.com/ChenjieXu/babeldoc-desktop/releases/latest">Downloads</a> · <a href="https://chenjiexu.github.io/babeldoc-desktop/">Manual (中文)</a> · <a href="https://github.com/ChenjieXu/babeldoc-desktop/issues">Issues</a> · <a href="CONTRIBUTING.md">Contributing</a></p>
+  <p><a href="README.md">简体中文</a> · <a href="https://github.com/ChenjieXu/babeldoc-desktop/releases/latest">Downloads</a> · <a href="https://babeldoc.xiaolaohu.space/">Manual (中文)</a> · <a href="https://github.com/ChenjieXu/babeldoc-desktop/issues">Issues</a> · <a href="CONTRIBUTING.md">Contributing</a></p>
 </div>
 
 ![Queue, destination and language controls in a single window](docs/assets/app-overview.png)
@@ -26,7 +26,7 @@ The macOS builds carry ad hoc signatures and have not been notarized by Apple. W
 
 ## Translate one page
 
-Download the [fictional river survey](https://chenjiexu.github.io/babeldoc-desktop/assets/field-notes.pdf) and its [English to Simplified Chinese glossary](https://chenjiexu.github.io/babeldoc-desktop/assets/field-terms.csv).
+Download the [fictional river survey](https://babeldoc.xiaolaohu.space/assets/field-notes.pdf) and its [English to Simplified Chinese glossary](https://babeldoc.xiaolaohu.space/assets/field-terms.csv).
 
 1. Open **设置 → 模型与服务**. Enter a model identifier, a base URL and credentials for an OpenAI-compatible Chat Completions endpoint. For a running local Ollama service, use `http://localhost:11434/v1`, an installed model name including its tag, and `ollama` as a placeholder if authentication is disabled. Click **保存设置**.
 2. Drop the PDF or press ⌘O / Ctrl+O. Choose **预览**, go to page 2 and click **用当前页设置翻译范围**. All files in a batch share the page range.
@@ -67,4 +67,4 @@ uv run --no-sync python -m unittest discover -s tests -v
 
 With local BabelDOC assets available, run `uv run --no-sync python scripts/verify_pipeline.py --loopback`. This exercise uses a temporary local HTTP endpoint and synthetic text. It checks parsing, layout, client requests and PDF output without a provider account.
 
-Read the [development guide](https://chenjiexu.github.io/babeldoc-desktop/development/), [design notes](DESIGN.md) and [contribution guide](CONTRIBUTING.md). Licensed under [AGPL-3.0-only](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md).
+Read the [development guide](https://babeldoc.xiaolaohu.space/development/), [design notes](DESIGN.md) and [contribution guide](CONTRIBUTING.md). Licensed under [AGPL-3.0-only](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md).

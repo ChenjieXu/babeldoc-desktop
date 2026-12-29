@@ -6,7 +6,7 @@ All notable changes to BabelDOC Desktop are documented here.
 
 先预览 PDF 的一页，再为整批文档指定翻译范围和保存位置。新版可搜索本次会话中的译文，失败或取消后会保留未处理文档。
 
-- [试译指南与配套样例](https://chenjiexu.github.io/babeldoc-desktop/getting-started/) · [English guide](https://github.com/ChenjieXu/babeldoc-desktop/blob/v0.3.0/README.en.md)
+- [试译指南与配套样例](https://babeldoc.xiaolaohu.space/getting-started/) · [English guide](https://github.com/ChenjieXu/babeldoc-desktop/blob/v0.3.0/README.en.md)
 - 下载与系统匹配的压缩包，按同一版本的 SHA256SUMS.txt 校验。macOS 包使用临时签名，未经 Apple 公证。Windows 包未使用 Authenticode 签名。
 - 本次沿用现有设置。密钥可改填环境变量引用。直接填写的密钥仍会以明文保存在本机。
 

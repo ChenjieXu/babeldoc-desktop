@@ -75,9 +75,9 @@ uv run --no-sync python build.py
 
 ## 文档站
 
-[在线手册](https://chenjiexu.github.io/babeldoc-desktop/)由 [Documentation 工作流](https://github.com/ChenjieXu/babeldoc-desktop/actions/workflows/pages.yml)自动发布。向 `master` 合入 `docs/`、`mkdocs.yml` 或该工作流的改动后，GitHub Actions 会严格构建并仅上传 `site/`。Pull Request 由 CI 检查，不会发布到正式站点。更新在线手册无需创建版本标签。
+[在线手册](https://babeldoc.xiaolaohu.space/)由 [Documentation 工作流](https://github.com/ChenjieXu/babeldoc-desktop/actions/workflows/pages.yml)自动发布。向 `master` 合入 `docs/`、`mkdocs.yml` 或该工作流的改动后，GitHub Actions 会严格构建并仅上传 `site/`。Pull Request 由 CI 检查，不会发布到正式站点。更新在线手册无需创建版本标签。
 
-文档部署在 `/babeldoc-desktop/` 子路径。引用站内页面和图片时使用相对路径，避免链接跳到个人主页。可以在本地检查在线版构建结果。
+在线手册部署在独立域名的根目录。站内页面和图片使用相对路径，确保离线手册也能打开它们。可以在本地检查在线版构建结果。
 
 ```sh
 uv run --isolated --no-project --with-requirements docs/requirements.txt mkdocs build --strict
