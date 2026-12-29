@@ -97,9 +97,15 @@ class FileQueueTests(unittest.TestCase):
         self.assertIn("…", name.text())
         self.assertTrue(name.text().endswith(".pdf"))
         self.assertEqual(name.toolTip(), path)
-        self.queue.resize(2100, 360)
+        # Font metrics and the space occupied by action buttons vary by platform.
+        full_name = Path(path).name
+        available = name.contentsRect().width()
+        needed = name.fontMetrics().horizontalAdvance(full_name)
+        self.assertLess(available, needed)
+        self.queue.resize(self.queue.width() + needed - available + 32, 360)
         self.app.processEvents()
-        self.assertEqual(name.text(), Path(path).name)
+        self.assertGreaterEqual(name.contentsRect().width(), needed)
+        self.assertEqual(name.text(), full_name)
 
     def test_four_rows_fit_without_clipping_then_scroll(self):
         self.queue._add_files([self.pdf(f"{i}.pdf") for i in range(4)])

@@ -27,7 +27,7 @@ jobs:
           - os: ubuntu-22.04
             python: '3.10'
           - os: ubuntu-22.04
-            python: '3.13'
+            python: '3.11'
     env:
       PYTHONUTF8: '1'
       QT_QPA_PLATFORM: offscreen

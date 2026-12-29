@@ -1,6 +1,6 @@
 """Local, single-page preview. Never forward a document to a remote viewer."""
 
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QFile, QIODevice, QPointF, Qt
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPdfWidgets import QPdfView
 from PySide6.QtWidgets import (
@@ -24,7 +24,12 @@ class PdfPreview(QDialog):
         layout.setContentsMargins(18, 14, 18, 14)
         layout.setSpacing(12)
         self.document = QPdfDocument(self)
-        self.document.load(path)
+        # QPdfDocument.load(path) may retain its internal file after close().
+        # Own the device so Windows can release the PDF immediately on dismissal.
+        self.source = QFile(path, self.document)
+        if self.source.open(QIODevice.OpenModeFlag.ReadOnly):
+            self.document.load(self.source)
+        self.finished.connect(self._release_document)
         count = self.document.pageCount()
         self.view = QPdfView(self)
         self.view.setDocument(self.document)
@@ -63,6 +68,10 @@ class PdfPreview(QDialog):
         layout.addLayout(controls)
         self._navigate(1)
         apply_theme(self)
+
+    def _release_document(self) -> None:
+        self.document.close()
+        self.source.close()
 
     def _fit(self, wide: bool) -> None:
         self.view.setZoomMode(

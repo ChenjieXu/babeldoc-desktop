@@ -23,6 +23,16 @@ class ReleaseConfigurationTests(unittest.TestCase):
             (PROJECT_ROOT / "CHANGELOG.md").read_text(),
         )
 
+    def test_ci_matches_supported_python_versions(self):
+        # RapidOCR 1.4.4 rejects Python 3.13 during the installed-wheel check.
+        with (PROJECT_ROOT / "pyproject.toml").open("rb") as stream:
+            requirement = tomllib.load(stream)["project"]["requires-python"]
+        self.assertEqual(requirement, ">=3.10,<3.13")
+        ci = (PROJECT_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        for version in ("3.10", "3.11", "3.12"):
+            self.assertIn(f"'{version}'", ci)
+        self.assertNotIn("'3.13'", ci)
+
     def test_release_workflow_builds_all_desktop_targets_and_publishes_assets(self):
         workflow = (PROJECT_ROOT / ".github" / "workflows" / "release.yml").read_text(
             encoding="utf-8"

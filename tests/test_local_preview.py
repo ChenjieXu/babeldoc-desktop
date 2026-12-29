@@ -8,6 +8,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtGui import QPainter, QPdfWriter
+from PySide6.QtPdf import QPdfDocument
 from PySide6.QtWidgets import QApplication
 
 from src.ui.widgets.pdf_preview import PdfPreview
@@ -35,7 +36,16 @@ class PreviewTests(unittest.TestCase):
             self.assertFalse(dialog.next_page.isEnabled())
             dialog.use_page.click()
             self.assertEqual(dialog.result(), 1)
-            dialog.close()
+            self.assertEqual(dialog.document.status(), QPdfDocument.Status.Null)
+            self.assertFalse(dialog.source.isOpen())
+            self.assertEqual(dialog.page.value(), 2)
+
+            cancelled = PdfPreview(path)
+            self.assertEqual(cancelled.document.pageCount(), 2)
+            cancelled.reject()
+            self.assertFalse(cancelled.source.isOpen())
+            # Windows forbids removing a file still held open by a preview.
+            Path(path).unlink()
 
     def test_missing_document_has_no_apply_action(self):
         with tempfile.TemporaryDirectory() as root:

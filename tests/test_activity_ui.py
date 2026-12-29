@@ -2,6 +2,7 @@
 
 import os
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -110,5 +111,6 @@ class ActivityTests(unittest.TestCase):
             patch(f"{module}.open_file", return_value=False),
             patch(f"{module}.QMessageBox.warning") as warning,
         ):
-            self.results._open_output("/tmp/missing.pdf", False)
-            self.assertIn("/tmp/missing.pdf", warning.call_args.args[2])
+            missing = Path("results") / "missing.pdf"
+            self.results._open_output(str(missing), False)
+            self.assertIn(str(missing.absolute()), warning.call_args.args[2])
