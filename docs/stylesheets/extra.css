@@ -1,34 +1,31 @@
-:root {
-  --md-primary-fg-color: #1677ff;
-  --md-accent-fg-color: #ff7a1a;
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #215bd4;
+  --md-accent-fg-color: #174bc2;
+  --md-typeset-a-color: #215bd4;
+  --page-outline: #dce4f0;
+  --callout: #f4f7ff;
 }
-
-.md-header {
-  box-shadow: 0 1px 0 rgb(20 31 55 / 10%);
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #1c2c49;
+  --md-accent-fg-color: #acc8ff;
+  --md-typeset-a-color: #93b6ff;
+  --page-outline: #394762;
+  --callout: #22324a;
 }
-
-.md-typeset h1,
-.md-typeset h2 {
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
-.md-typeset .grid.cards > ul > li {
-  border-color: #e3e6ec;
-  border-radius: 0.75rem;
-  box-shadow: 0 0.25rem 1rem rgb(20 31 55 / 5%);
-}
-
-.product-shot {
-  overflow: hidden;
-  border: 1px solid #e3e6ec;
-  border-radius: 0.8rem;
-  box-shadow: 0 1rem 2.5rem rgb(20 31 55 / 10%);
-}
-
-.md-typeset .hero-copy {
-  max-width: 46rem;
-  margin: 0 auto 2rem;
-  color: var(--md-default-fg-color--light);
-  text-align: center;
-}
+.md-header { box-shadow: 0 1px 0 rgb(20 31 55 / 10%); }
+.md-typeset { line-height: 1.8; }
+.md-typeset h1, .md-typeset h2 { font-weight: 700; letter-spacing: -.025em; line-height: 1.32; }
+.md-typeset h1 { margin-bottom: .65em; color: var(--md-default-fg-color); }
+.md-typeset h2 { margin-top: 1.7em; }
+.md-typeset .md-button { border-radius: .45rem; padding: .42em 1.1em; margin: .15em .3em .15em 0; }
+.md-typeset .grid.cards > ul > li { border: 1px solid var(--page-outline); border-radius: .6rem; }
+.md-typeset .grid.cards > ul > li:hover { border-color: var(--md-typeset-a-color); box-shadow: none; }
+.md-typeset .grid.cards > ul > li > p:first-child { font-size: .92rem; margin-bottom: .35em; }
+.md-typeset .product-shot { overflow: hidden; line-height: 0; border: 1px solid var(--page-outline); border-radius: .65rem; box-shadow: 0 .55rem 1.65rem rgb(20 31 55 / 8%); }
+.md-typeset .product-shot p { margin: 0; }
+.md-typeset .product-shot img { width: 100%; margin: 0; }
+.md-typeset .hero-copy { font-size: 1rem; color: var(--md-default-fg-color--light); margin: 0 0 .75em; }
+.md-typeset table:not([class]) { font-size: .72rem; border-radius: .45rem; overflow: hidden; }
+.md-typeset table:not([class]) thead { background: var(--callout); }
+.md-typeset table:not([class]) th { min-width: 5rem; }
+.md-typeset table:not([class]) td { overflow-wrap: anywhere; }

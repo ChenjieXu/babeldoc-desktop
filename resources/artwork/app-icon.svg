@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>BabelDOC Desktop</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.65" y2="1">
+      <stop offset="0" stop-color="#339BFF"/>
+      <stop offset="0.54" stop-color="#0A67F5"/>
+      <stop offset="1" stop-color="#083DDA"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0.45" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F3F8FF"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0.8" y1="0.1" x2="0.2" y2="0.94">
+      <stop offset="0" stop-color="#77B5FF"/>
+      <stop offset="1" stop-color="#D1E7FF"/>
+    </linearGradient>
+  </defs>
+
+  <!-- The tile has continuous, gently rounded corners. -->
+  <path fill="url(#tile)" d="M324 0H700C931 0 1024 93 1024 324V700C1024 931 931 1024 700 1024H324C93 1024 0 931 0 700V324C0 93 93 0 324 0Z"/>
+  <path fill="#012794" opacity="0.24" d="M288 156H637L850 370V828Q850 934 744 934H288Q182 934 182 828V262Q182 156 288 156Z"/>
+
+  <!-- White sheet and turned corner. -->
+  <path fill="url(#paper)" d="M286 120H595Q627 120 650 143L817 310Q840 333 840 365V790Q840 896 734 896H286Q180 896 180 790V226Q180 120 286 120Z"/>
+  <path fill="#C6DDFF" opacity="0.5" d="M609 153L840 368V397H701Q609 397 609 305Z"/>
+  <path fill="url(#fold)" d="M609 121Q634 125 650 143L817 310Q835 328 839 352H687Q609 352 609 274Z"/>
+
+  <!-- Hand-drawn glyphs: 文 and A. -->
+  <g stroke="#0857DF" stroke-width="58" stroke-linecap="round" fill="none">
+    <path d="M391 232L406 265M270 323H550"/>
+    <path d="M499 331Q462 505 276 573"/>
+    <path d="M324 389Q380 513 536 566"/>
+  </g>
+  <g stroke="#0857DF" stroke-width="66" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M507 768L610 491Q624 455 638 491L741 768M546 676H702"/>
+  </g>
+  <path d="M275 678V710Q275 741 306 741H423M377 694L424 741L377 788"
+        stroke="#F77413" stroke-width="46" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>

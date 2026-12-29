@@ -1,0 +1,8 @@
+# Binary offsets in generated PDFs must survive Windows checkouts.
+*.pdf binary
+*.png binary
+*.icns binary
+*.ico binary
+# Preserve upstream notices byte for byte, including their closing newlines.
+third_party/**/*.txt -text -whitespace
+third_party/qt-pdf/libjpeg-turbo-LICENSE.md -text -whitespace

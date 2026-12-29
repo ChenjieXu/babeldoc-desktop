@@ -1,59 +1,54 @@
-# Release process
+# 维护者发布检查清单
 
-## Current release
+这里记录从源码构建和验证的步骤。工作分支中的功能不代表已发布版本。发布前请查看已有标签和 [GitHub Releases](https://github.com/ChenjieXu/babeldoc-desktop/releases)，选择新的版本号。
 
-- Version: `0.2.0`
-- Tag: `v0.2.0`
-- Workflow: `.github/workflows/release.yml`
+## 发布前核对
 
-## What GitHub Actions builds
+1. 核对 `src/version.py`、`pyproject.toml`、`uv.lock`、`resources/version_info.txt` 和 `CHANGELOG.md`。同时更新 Windows 的数字版本和字符串版本。
+2. 从干净的检出目录运行[开发检查和文档构建](development.md)。检查提交内容是否包含私人 PDF、术语表、凭据、日志或打包缓存。
+3. 从普通分支手动触发 **Release** 工作流，检查各平台的构建产物。工作流限定仅在标签引用上执行发布作业。
+4. 下载产物，检查压缩包结构、架构、版本、应用图标以及主窗口和子进程启动。使用公开样例验证一页翻译、批量取消和多次启动。
 
-| Platform | Runner | Release asset |
+## 验证安装后的 Wheel
+
+以下命令使用 Bash，在临时检出目录内执行。同步时排除当前项目，再把构建后的 Wheel 安装进该环境。验证脚本检查入口、版本、图标和样式表，并从临时目录启动窗口和子进程。
+
+```bash
+uv sync --locked --extra dev --no-install-project --python 3.12
+uv build --wheel --out-dir wheelhouse --clear
+uv pip install --no-deps wheelhouse/*.whl
+uv pip check
+uv run --no-sync python -I scripts/verify_wheel.py
+```
+
+## 构建目标
+
+| 平台 | 运行器 | 文件后缀 |
 | --- | --- | --- |
-| macOS Apple Silicon | `macos-15` | `BabelDOC-v0.2.0-macos-arm64.zip` |
-| macOS Intel | `macos-15-intel` | `BabelDOC-v0.2.0-macos-x64.zip` |
-| Windows x64 | `windows-latest` | `BabelDOC-v0.2.0-windows-x64.zip` |
-| Linux x64 | `ubuntu-22.04` | `BabelDOC-v0.2.0-linux-x64.tar.gz` |
-| Python | `ubuntu-22.04` | `babeldoc_desktop-0.2.0-*.whl` |
+| macOS Apple Silicon | `macos-15` | `macos-arm64.zip` |
+| macOS Intel | `macos-15-intel` | `macos-x64.zip` |
+| Windows x64 | `windows-latest` | `windows-x64.zip` |
+| Linux x64 | `ubuntu-22.04` | `linux-x64.tar.gz` |
+| Python | `ubuntu-22.04` | `.whl` |
+| 离线手册 | `ubuntu-22.04` | `manual.zip` |
 
-The release also contains `SHA256SUMS.txt` covering every uploaded asset.
+当前 macOS 产物使用临时签名维持包完整性，尚未配置 Apple Developer ID 签名或公证。Windows 产物尚未配置 Authenticode 签名。
 
-## Pre-release checklist
+## 归档、许可和说明
 
-1. Confirm `src/version.py`, `pyproject.toml`, `resources/version_info.txt`,
-   `CHANGELOG.md` and this document use the same version.
-2. Run locally:
-
-   ```bash
-   uv sync --frozen --extra dev
-   uv run --frozen ruff check .
-   QT_QPA_PLATFORM=offscreen uv run --frozen python -m unittest discover -s tests -p 'test_*.py' -v
-   uv build --wheel --out-dir wheelhouse --clear
-   uv run --frozen python build.py
-   ```
-
-3. Open GitHub Actions and manually run the `Release` workflow. This verifies
-   every platform and exposes downloadable workflow artifacts without creating
-   a public Release.
-4. Download at least the Windows and macOS artifacts and verify their filenames
-   and archive contents.
+- **Release** 在各自平台的锁定环境中运行 `scripts/collect_licenses.py notices`。归档内的 `notices/INDEX.md` 记录构建环境，不能用包数量推断实际二进制组件数量。请另查 `third_party/`、`THIRD_PARTY_NOTICES.md` 和对应版本的上游许可。
+- 核对 ZIP 或 tar.gz 中的程序、LICENSE、组件声明与清单。确保没有用户目录、配置、翻译缓存、密钥和私人样稿。文档中允许的演示文件仅为 `field-notes.pdf` 和 `field-terms.csv`。
+- 标签对应的变更记录会成为 GitHub Release 正文。请在提交前确认标题格式为 `## [版本号] - 日期` 并检查正文、校验步骤和已知限制。
+- 分支构建仅上传供核验的临时产物。若需要检查 macOS 签名，可使用 `codesign --verify --deep --strict BabelDOC.app` 和 `codesign -dv BabelDOC.app`。临时签名无法证明开发者身份。如需 Apple 公证，请参考[官方公证说明](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)，使用受控签名环境并保护私钥。
 
 ## Publish
 
-The tag must exactly match `v` plus the application version. For this release:
+通过验证并确认要公开发布后，维护者可在已审核的提交上执行以下命令。标签必须等于小写 v 加上运行时版本号。若标签已经存在，先停止并检查版本记录。
 
 ```bash
-git tag -a v0.2.0 -m "BabelDOC Desktop v0.2.0"
-git push origin v0.2.0
+version="$(uv run --no-sync python -c 'from src.version import __version__; print(__version__)')"
+git tag -a "v$version" -m "BabelDOC Desktop v$version" &&
+  git push origin "v$version"
 ```
 
-The tag run repeats verification, builds all targets, generates checksums and
-creates or updates the GitHub Release through the repository-scoped
-`GITHUB_TOKEN`.
-
-## Signing status
-
-The workflow currently produces unsigned public binaries. The macOS app is
-ad-hoc signed so its bundle is internally consistent, but it is not notarized.
-Windows does not include an Authenticode signature. Add certificate-backed
-signing before presenting either binary as a trusted-store installer.
+推送版本标签会触发 `.github/workflows/release.yml`。各平台构建完成后，发布作业会汇总文件，生成 `SHA256SUMS.txt`，再创建 GitHub Release。对已有标签重新运行发布作业时，如果目标版本已经存在，任务会停止以保护原附件。发布后请核对实际附件和校验值。

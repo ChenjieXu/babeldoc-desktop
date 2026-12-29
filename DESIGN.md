@@ -1,162 +1,51 @@
-# Design
+# 工作台与任务设计
 
-## Source of truth
+## 从试一页到处理整批
 
-- Status: Active
-- Last refreshed: 2026-07-17
-- Primary product surfaces: main translation workspace, settings dialog, progress and result states, GitHub README and Read the Docs site
-- Evidence reviewed:
-  - `README.md`
-  - `src/models/settings.py`
-  - `src/ui/main_window.py`
-  - `src/ui/widgets/*.py`
-  - `src/ui/widgets/tabs/*.py`
-  - `src/ui/styles/modern.qss`
-  - `docs/assets/app-overview.png`
-  - `docs/assets/settings-overview.png`
-  - `mkdocs.yml`
-  - `.readthedocs.yaml`
-  - Immersive Translate BabelDOC option screenshots supplied by the user
-  - CC Switch main-window screenshot and interface guide
+第一次使用时，用户需要先看清两件事。选中的页面是否正确，结果将写到哪里。主窗口为此保留三个稳定位置。
 
-## Brand
+- 左侧显示文档。没有输入时可以拖入或选择文件。添加后保留文件名、大小、预览和移除入口，逐行更新列表。
+- 左下角汇总本批次的输出、页码和保存位置。更改目录只影响工作台上的选择。恢复默认时重新读取设置。
+- 右侧配置翻译任务。开始、取消和无法启动的原因始终在操作区。批量运行时锁定会影响任务的编辑。
 
-- Personality: calm, precise, capable, desktop-native, research-friendly
-- Trust signals: explicit selected model, clear output choices, visible task state, local configuration ownership, reproducible builds, release status and maintained documentation
-- Avoid: oversized empty panels, decorative gradients, emoji-dependent iconography, dense walls of switches, hidden billing-impacting options
+![翻译队列](docs/assets/app-overview.png)
 
-## Product goals
+预览选择的是从 1 开始的 PDF 页码，同一页码应用到整个批次。翻译结果独立展示，可以按文件名、目录或类型检索。结果列表只保存本次会话的路径，文件的最终版本以磁盘为准。
 
-- Goals:
-  - Let a returning user configure and start a PDF translation in under one minute.
-  - Keep cost/output-affecting task choices visible before translation starts.
-  - Keep provider credentials, compatibility and expert tuning out of the daily workflow.
-  - Make empty, running, error and completed states understandable without reading logs.
-  - Make the repository landing page explain the product, show the real interface and route users to downloads or task-oriented documentation in one screen.
-- Non-goals:
-  - Reproduce every Immersive Translate control on the home page.
-  - Expose BabelDOC internals that the pinned library version does not support.
-  - Turn the desktop app into a document reader/editor.
-- Success signals:
-  - No permanent blank content region in the default state.
-  - Home page has no more than seven task-level decisions before the primary action.
-  - Advanced settings remain reachable in two clicks or fewer.
-  - Screenshots pass the visual-verdict threshold of 90.
-  - README exposes live release, build, documentation and license status without showing maintainer-only publishing commands.
+## 状态与边界
 
-## Personas and jobs
+| 代码位置 | 负责的决定 |
+| --- | --- |
+| `src/ui/main_window.py` 与 `src/ui/widgets/` | 接收用户输入、显示校验反馈、确认可能覆盖的旧文件、呈现任务和结果 |
+| `src/stores/` | 管理配置和任务状态，串行启动队列，接收线程信号并通知界面 |
+| `src/services/document_queue.py` | 校验文件、规范化路径与页码，区分重复输入和无效输入 |
+| `src/services/translation_request_factory.py` | 合并默认值与当前选择，检查输入输出路径冲突，组装请求 |
+| `src/services/translation_service.py` 与 `babeldoc_config.py` | 适配固定版本的 BabelDOC，执行翻译、上报进度、关闭资源 |
+| `src/models/` 与 `src/utils/config*.py` | 描述数据，处理配置兼容、原子保存及环境变量引用 |
 
-- Primary personas:
-  - Researchers translating papers while preserving equations and layout.
-  - Knowledge workers translating reports, manuals and business PDFs.
-  - Power users bringing their own OpenAI-compatible provider.
-- User jobs:
-  - When I receive a foreign-language PDF, I want to choose the translation model and output shape quickly, so I can obtain a readable result without learning BabelDOC internals.
-  - When a document is unusual, I want advanced compatibility and OCR controls, so I can recover without cluttering every normal translation.
-- Key contexts of use: repeated desktop use, multi-file batches, paid API calls, long-running translation jobs
+批次进度按文件等权计算。当前文件结束前保留最后一个百分点，避免底层多个阶段的局部进度造成提前完成。失败或取消停止后续启动，已完成项留在结果中，未完成项仍在队列中。上一线程退出后才可开启下一项。
 
-## Information architecture
+主翻译与独立术语连接各自读取密钥。环境变量引用在构建任务时解析。设置窗口对草稿操作，应用或保存成功后才更新已保存的值。参见[配置说明](docs/configuration.md)。
 
-- Primary navigation:
-  - Main workspace
-  - Settings via the top-right control or `Cmd/Ctrl + ,`
-- Core routes/screens:
-  - Main workspace: files, high-frequency task settings, action, progress, results
-  - Settings / Models: providers, models, API key, Base URL and provider-specific flags
-  - Settings / Translation: QPS, minimum text length, term extraction and custom prompt
-  - Settings / Output: watermark policy, default PDF outputs and bilingual ordering
-  - Settings / Processing: OCR, rich text, cleanup, formula, line and font behavior
-  - Settings / Advanced: worker pools, RPC layout service and default paths
-  - Documentation: quick start, configuration, translation workflow, troubleshooting, security, development and maintainer release guidance
-- Content hierarchy:
-  - Home, always visible: source language, target language, model, page range, output mode, bilingual order, automatic glossary extraction
-  - Home, contextual: glossary files, queued files, progress, errors and results
-  - Settings: credentials, defaults, compatibility, OCR, fonts, custom prompt, performance, storage and RPC
-  - Hidden: unsupported options or implementation details without a stable BabelDOC 0.5.22 contract
+## 视觉与交互
 
-## Design principles
+启动时读取 Qt 调色板，用户可在本次会话切换明暗主题。主窗口、预览和设置共用 `src/ui/styles/__init__.py` 中的语义颜色与 `modern.qss`。新增状态应同时提供文字说明和可辨识的颜色，图标按钮提供操作提示。
 
-- Daily first: optimize for the repeated translate flow, not configuration completeness.
-- Progressive disclosure: task decisions on the home page, defaults and recovery controls in settings.
-- State before decoration: use cards, badges and color to communicate state, not to fill space.
-- One visual grammar: consistent labels, 12 px corner radius, 1 px borders, compact controls and one primary accent.
-- Tradeoffs: the home page duplicates a small set of persisted defaults as runtime overrides to keep the final task contract visible.
+| 用途 | 浅色 | 深色 |
+| --- | --- | --- |
+| 工作区背景 | `#f4f6fb` | `#12151d` |
+| 内容面板 | `#ffffff` | `#1c212d` |
+| 标题 | `#182236` | `#f0f4fd` |
+| 可交互文字 | `#215bd4` | `#93b6ff` |
+| 主按钮 | `#2361eb` | `#346bed` |
 
-## Visual language
+![深色主题](docs/assets/workspace-dark.png)
 
-- Color:
-  - Canvas `#F6F7FB`
-  - Surface `#FFFFFF`
-  - Primary text `#16181D`
-  - Secondary text `#6E7380`
-  - Border `#E3E6EC`
-  - Primary blue `#1677FF`
-  - Action orange `#FF7A1A`
-  - Success green `#16A36A`
-  - Error red `#E5484D`
-- Typography: PingFang SC / SF Pro / Segoe UI fallback; 24 px page title, 16 px card title, 13-14 px controls
-- Spacing/layout rhythm: 8 px base grid; 24 px page gutter; 16-20 px card padding; 12-16 px field gaps
-- Shape/radius/elevation: 12-14 px cards, 9-10 px inputs, restrained shadow only for primary cards
-- Motion: no decorative motion; immediate state changes; progress animation delegated to native Qt
-- Imagery/iconography: simple vector-like symbols and real sanitized product screenshots; avoid emoji whose rendering changes by platform and decorative device mockups that obscure the interface
+## 变更时的验证
 
-## Components
+- 用 1000 × 680 和常用桌面尺寸检查无模型、长文件名、多个文件、处理中、失败与完成状态。切换主题不应清空输入或队列。
+- 同时覆盖拖入与系统打开快捷键、中文逗号与不完整页码、同名文档、已有输出和取消确认。
+- 修改 SDK 适配时检查单语、左右并排、按页交替、分段合并和水印组合。升级 BabelDOC 时重新确认兼容逻辑是否仍然需要。
+- 使用虚构文件名及测试模型截图。不要将实际文档、配置和密钥带入文档站或发行包。
 
-- Existing components to reuse: `AppHeader`, `FileUploader`, `AppSidebar`, `ActionButtons`, `ProgressDisplay`, `ResultsDisplay`, settings tabs and stores
-- New/changed components:
-  - Header with product descriptor and compact settings button
-  - Workspace intro and compact empty-state card
-  - Two-column quick-settings grid
-  - Output-mode and bilingual-order selectors
-  - Integrated primary action footer
-  - Settings left navigation with stacked content pages
-- Variants and states: empty, files queued, ready, running, cancelling, error, completed, disabled/no model
-- Token/component ownership: global tokens and widget states live in `src/ui/styles/modern.qss`; widgets own structure and content only
-
-## Accessibility
-
-- Target standard: WCAG 2.1 AA where Qt styling permits
-- Keyboard/focus behavior: logical tab order, visible focus border, `Cmd/Ctrl + ,` opens settings, Escape closes dialogs
-- Contrast/readability: body text and interactive controls must meet 4.5:1 where practical
-- Screen-reader semantics: descriptive widget text and tooltips for icon-only buttons
-- Reduced motion and sensory considerations: no flashing; color is never the only status indicator
-
-## Responsive behavior
-
-- Supported breakpoints/devices: desktop windows from 1000×680 upward; preferred 1280×800 and above
-- Layout adaptations: right configuration column remains readable at minimum width; scroll content rather than compress controls below usable size
-- Touch/hover differences: hover is enhancement only; every action remains visible or keyboard reachable
-
-## Interaction states
-
-- Loading: progress card shows stage, percentage and optional logs
-- Empty: upload card carries the main instruction; no empty list container is rendered
-- Error: inline error card plus dialog for task-stopping failures
-- Success: result cards show file type and reveal/open action
-- Disabled: primary action explains missing file/model through nearby readiness copy
-- Offline/slow network: running state remains cancellable; logs are secondary detail
-
-## Content voice
-
-- Tone: concise, calm, operational and credible; lead with user outcomes before implementation details
-- Terminology: use “模型”, “双语 PDF”, “单语 PDF”, “页面范围”, “兼容模式” consistently
-- Microcopy rules: state consequence before implementation detail; avoid “专家” wording unless the control can break output
-
-## Implementation constraints
-
-- Framework/styling system: PySide6 widgets and QSS; no new dependency or webview layer
-- Design-token constraints: reuse object names and QSS selectors before adding inline styles
-- Performance constraints: no image-heavy background, animation loop or network request for presentation
-- Compatibility constraints: macOS, Windows and Linux; avoid platform-specific emoji/icon assumptions
-- Documentation constraints: README remains user-facing; maintainer release commands stay in `docs/RELEASING.md`; Read the Docs builds from versioned `.readthedocs.yaml` and pinned documentation requirements
-- Test/screenshot expectations:
-  - Offscreen main-window and settings screenshots at 1400×900 and 1000×700
-  - Existing unit tests remain green
-  - Visual-verdict score must reach 90+
-  - Wheel and PyInstaller smoke checks remain green
-
-## Open questions
-
-- [ ] Confirm whether “cswitch” refers to CC Switch; current design assumes it does. Owner: product. Impact: visual reference only.
-- [ ] Decide whether glossary files should persist as defaults or remain task-only after the first redesigned release. Owner: product. Impact: request model and settings migration.
-- [ ] Consider a future scanned-PDF detection prompt that reveals OCR controls contextually. Owner: product/engineering. Impact: post-MVP workflow.
+见[开发指南](docs/development.md)和[贡献指南](CONTRIBUTING.md)。

@@ -1,5 +1,5 @@
 site_name: BabelDOC Desktop
-site_description: 保留版式的智能 PDF 翻译桌面工作台
+site_description: 预览、选页并批量翻译 PDF，生成双语对照或单语译文
 site_url: !ENV [READTHEDOCS_CANONICAL_URL, "https://babeldoc-desktop.readthedocs.io/"]
 repo_url: https://github.com/ChenjieXu/babeldoc-desktop
 repo_name: ChenjieXu/babeldoc-desktop
@@ -14,13 +14,13 @@ theme:
   palette:
     - scheme: default
       primary: blue
-      accent: orange
+      accent: blue
       toggle:
         icon: material/weather-night
         name: 切换到深色模式
     - scheme: slate
       primary: blue
-      accent: orange
+      accent: blue
       toggle:
         icon: material/weather-sunny
         name: 切换到浅色模式
@@ -38,10 +38,13 @@ nav:
   - 快速开始: getting-started.md
   - 模型与设置: configuration.md
   - 翻译工作流: translation.md
+  - 从旧版本升级: upgrading.md
   - 常见问题: troubleshooting.md
   - 安全与隐私: security.md
-  - 开发指南: development.md
-  - 维护者发布: RELEASING.md
+  - 开发与贡献:
+      - 开发指南: development.md
+      - 本机集成验证: integration-testing.md
+      - 维护者发布: RELEASING.md
 
 plugins:
   - search:

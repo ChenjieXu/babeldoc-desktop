@@ -15,6 +15,7 @@ concurrency:
 
 env:
   PYTHON_VERSION: '3.12'
+  PYTHONUTF8: '1'
 
 jobs:
   verify:
@@ -25,6 +26,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -55,12 +58,12 @@ jobs:
             libxkbcommon-x11-0
 
       - name: Sync locked environment
-        run: uv sync --frozen --extra dev
+        run: uv sync --locked --extra dev --no-install-project
 
       - name: Validate release version
         shell: bash
         run: |
-          uv run --frozen python - <<'PY'
+          uv run --no-sync python - <<'PY'
           import os
           import tomllib
           from pathlib import Path
@@ -86,7 +89,7 @@ jobs:
       - name: Run tests
         env:
           QT_QPA_PLATFORM: offscreen
-        run: uv run --frozen python -m unittest discover -s tests -p 'test_*.py' -v
+        run: uv run --no-sync python -m unittest discover -s tests -p 'test_*.py' -v
 
       - name: Build wheel
         run: uv build --wheel --out-dir wheelhouse --clear
@@ -94,50 +97,28 @@ jobs:
       - name: Verify installed wheel
         shell: bash
         run: |
-          wheels=(wheelhouse/*.whl)
-          test "${#wheels[@]}" -eq 1
-          uv venv .wheel-smoke --python "${PYTHON_VERSION}"
-          uv pip install --python .wheel-smoke/bin/python --no-deps "${wheels[0]}"
-          wheel_python="$PWD/.wheel-smoke/bin/python"
-          smoke_dir="$(mktemp -d)"
-          cd "$smoke_dir"
-          "$wheel_python" - <<'PY'
-          from importlib import metadata, resources
+          uv pip install --no-deps wheelhouse/*.whl
+          uv pip check
+          uv run --no-sync python -I scripts/verify_wheel.py
 
-          import src
-          import src.models
-          import src.services
-          import src.stores
-          import src.ui
-          import src.utils
-          from src.version import __version__
+      - name: Build offline manual with public examples
+        shell: bash
+        run: |
+          version="$(uv run --no-sync python -c 'from src.version import __version__; print(__version__)')"
+          uv run --isolated --no-project --with-requirements docs/requirements.txt mkdocs build --strict -f mkdocs.offline.yml -d manual
+          test -s manual/index.html
+          test -s manual/assets/field-notes.pdf
+          test -s manual/assets/field-terms.csv
+          cp LICENSE THIRD_PARTY_NOTICES.md manual/
+          zip -qr "BabelDOC-v${version}-manual.zip" manual
 
-          distribution = metadata.distribution('babeldoc-desktop')
-          if distribution.version != __version__:
-              raise SystemExit(
-                  f'wheel version mismatch: {distribution.version} != {__version__}'
-              )
-          installed = {str(path) for path in distribution.files or []}
-          required = {
-              'src/services/translation_service.py',
-              'src/ui/widgets/tabs/translation_tab.py',
-              'src/ui/styles/modern.qss',
-              'src/version.py',
-          }
-          missing = sorted(required - installed)
-          if missing:
-              raise SystemExit(f'wheel is missing required files: {missing}')
-
-          entry_points = {
-              entry.name: entry.value
-              for entry in distribution.entry_points
-              if entry.group == 'console_scripts'
-          }
-          if entry_points.get('babeldoc-desktop') != 'src.main:main':
-              raise SystemExit(f'invalid console entry point: {entry_points}')
-          if not resources.files('src.ui.styles').joinpath('modern.qss').is_file():
-              raise SystemExit('installed stylesheet is unavailable')
-          PY
+      - name: Upload offline manual
+        uses: actions/upload-artifact@v4
+        with:
+          name: BabelDOC-manual
+          path: BabelDOC-v*-manual.zip
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload Python wheel
         uses: actions/upload-artifact@v4
@@ -177,6 +158,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -221,21 +204,21 @@ jobs:
             libxcb-shape0
 
       - name: Sync locked environment
-        run: uv sync --frozen --extra dev
+        run: uv sync --locked --extra dev
 
       - name: Run platform regression tests
         env:
           QT_QPA_PLATFORM: offscreen
-        run: uv run --frozen python -m unittest discover -s tests -p 'test_*.py' -v
+        run: uv run --no-sync python -m unittest discover -s tests -p 'test_*.py' -v
 
       - name: Build with PyInstaller
-        run: uv run --frozen --extra dev python build.py
+        run: uv run --no-sync python build.py
 
       - name: Verify macOS bundle metadata and signature
         if: matrix.os_name == 'macos'
         shell: bash
         run: |
-          expected_version="$(uv run --frozen python -c 'from src.version import __version__; print(__version__)')"
+          expected_version="$(uv run --no-sync python -c 'from src.version import __version__; print(__version__)')"
           test "$(plutil -extract CFBundleShortVersionString raw dist/BabelDOC.app/Contents/Info.plist)" = "$expected_version"
           test "$(plutil -extract CFBundleIdentifier raw dist/BabelDOC.app/Contents/Info.plist)" = 'com.babeldoc.desktop'
           codesign --verify --deep --strict dist/BabelDOC.app
@@ -255,7 +238,9 @@ jobs:
           test -x "$binary"
           ready_file="$RUNNER_TEMP/babeldoc-smoke-ready"
           BABELDOC_SMOKE_READY_FILE="$ready_file" \
-            "$binary" --smoke-test > "$RUNNER_TEMP/babeldoc-smoke.log" 2>&1
+            BABELDOC_MULTIPROCESS_SMOKE_READY_FILE="$ready_file.child" \
+            "$binary" --smoke-test --multiprocessing-smoke-test > "$RUNNER_TEMP/babeldoc-smoke.log" 2>&1
+          grep -Eq '^[0-9]+$' "$ready_file.child"
           grep -Fx 'BABELDOC_SMOKE_READY' "$ready_file"
           if grep -E 'Traceback|ImportError|ModuleNotFoundError' "$RUNNER_TEMP/babeldoc-smoke.log"; then
             exit 1
@@ -268,46 +253,54 @@ jobs:
           $env:QT_QPA_PLATFORM = 'offscreen'
           $readyFile = Join-Path $env:RUNNER_TEMP 'babeldoc-smoke-ready'
           $env:BABELDOC_SMOKE_READY_FILE = $readyFile
-          $process = Start-Process -FilePath 'dist/BabelDOC.exe' -ArgumentList '--smoke-test' -Wait -PassThru
+          $env:BABELDOC_MULTIPROCESS_SMOKE_READY_FILE = "$readyFile.child"
+          $process = Start-Process -FilePath 'dist/BabelDOC.exe' -ArgumentList '--smoke-test','--multiprocessing-smoke-test' -Wait -PassThru
           if ($process.ExitCode -ne 0) {
             throw "Packaged application smoke test failed with code $($process.ExitCode)"
           }
           if ((Get-Content $readyFile -Raw).Trim() -ne 'BABELDOC_SMOKE_READY') {
             throw 'Packaged application emitted an invalid readiness marker'
           }
-          $expectedVersion = uv run --frozen python -c 'from src.version import __version__; print(__version__)'
+          if ((Get-Content "$readyFile.child" -Raw).Trim() -notmatch '^[0-9]+$') {
+            throw 'Packaged worker emitted an invalid readiness marker'
+          }
+          $expectedVersion = uv run --no-sync python -c 'from src.version import __version__; print(__version__)'
           $actualVersion = (Get-Item 'dist/BabelDOC.exe').VersionInfo.ProductVersion
           if ($actualVersion -ne $expectedVersion.Trim()) {
             throw "Windows version mismatch: $actualVersion != $expectedVersion"
           }
 
+      - name: Collect component notices
+        run: uv run --no-sync python scripts/collect_licenses.py notices
+
       - name: Package macOS application
         if: matrix.os_name == 'macos'
         shell: bash
         run: |
-          version="$(uv run --frozen python -c 'from src.version import __version__; print(__version__)')"
-          mkdir -p release-assets
-          ditto -c -k --sequesterRsrc --keepParent \
-            dist/BabelDOC.app \
+          version="$(uv run --no-sync python -c 'from src.version import __version__; print(__version__)')"
+          mkdir -p release-assets dist/archive
+          mv dist/BabelDOC.app dist/archive/
+          cp -R LICENSE THIRD_PARTY_NOTICES.md notices third_party dist/archive/
+          ditto -c -k --sequesterRsrc dist/archive \
             "release-assets/BabelDOC-v${version}-${{ matrix.asset_suffix }}.zip"
 
       - name: Package Linux application
         if: matrix.os_name == 'linux'
         shell: bash
         run: |
-          version="$(uv run --frozen python -c 'from src.version import __version__; print(__version__)')"
+          version="$(uv run --no-sync python -c 'from src.version import __version__; print(__version__)')"
           mkdir -p release-assets
           chmod +x dist/BabelDOC
-          tar -czf "release-assets/BabelDOC-v${version}-${{ matrix.asset_suffix }}.tar.gz" -C dist BabelDOC
+          tar -czf "release-assets/BabelDOC-v${version}-${{ matrix.asset_suffix }}.tar.gz" LICENSE THIRD_PARTY_NOTICES.md notices third_party -C dist BabelDOC
 
       - name: Package Windows application
         if: matrix.os_name == 'windows'
         shell: pwsh
         run: |
-          $version = (uv run --frozen python -c 'from src.version import __version__; print(__version__)').Trim()
+          $version = (uv run --no-sync python -c 'from src.version import __version__; print(__version__)').Trim()
           New-Item -ItemType Directory -Force -Path 'release-assets' | Out-Null
           Compress-Archive `
-            -Path 'dist/BabelDOC.exe' `
+            -Path 'dist/BabelDOC.exe', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'notices', 'third_party' `
             -DestinationPath "release-assets/BabelDOC-v$version-${{ matrix.asset_suffix }}.zip"
 
       - name: Upload packaged application
@@ -328,6 +321,14 @@ jobs:
       contents: write
 
     steps:
+      - name: Read the versioned release notes
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            CHANGELOG.md
+          sparse-checkout-cone-mode: false
+
       - name: Download release artifacts
         uses: actions/download-artifact@v4
         with:
@@ -341,7 +342,7 @@ jobs:
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
-      - name: Create or update GitHub Release
+      - name: Create GitHub Release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -349,9 +350,14 @@ jobs:
         run: |
           assets=(release-assets/*)
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
-            exit 0
+            echo "Refusing to replace assets for an existing release"
+            exit 1
           fi
+          awk -v version="[${GITHUB_REF_NAME#v}]" '
+            /^## / { if (found) exit; found = ($2 == version); next }
+            found { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          test -s "$RUNNER_TEMP/notes.md"
 
           prerelease=()
           if [[ "$GITHUB_REF_NAME" =~ (alpha|beta|rc) ]]; then
@@ -359,6 +365,6 @@ jobs:
           fi
           gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
             --verify-tag \
-            --generate-notes \
+            --notes-file "$RUNNER_TEMP/notes.md" \
             --title "BabelDOC $GITHUB_REF_NAME" \
             "${prerelease[@]}"

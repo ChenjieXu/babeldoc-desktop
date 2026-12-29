@@ -1,0 +1,8 @@
+INHERIT: mkdocs.yml
+use_directory_urls: false
+plugins:
+  - offline
+  - search:
+      lang:
+        - zh
+        - en

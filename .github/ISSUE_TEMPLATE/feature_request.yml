@@ -1,0 +1,17 @@
+name: 功能建议
+description: 提出新的翻译需求、界面或工作流程改进
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 在什么场景下遇到了困难？
+      description: 请使用公开或虚构示例，避免上传敏感资料。
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 怎样的结果能解决问题？
+      description: 可以描述期望的操作步骤、目前的替代方法和限制。
+    validations:
+      required: true

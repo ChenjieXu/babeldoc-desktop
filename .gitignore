@@ -277,10 +277,14 @@ out/
 
 BabelDOC/
 CLAUDE.md
+.claude/
 
 # Local PDFs, terminology exports and credentials
 *.[pP][dD][fF]
-*.glossary.csv
+# Only the two fictional quickstart files are public.
+!/docs/assets/field-notes.pdf
+*.[cC][sS][vV]
+!/docs/assets/field-terms.csv
 settings.json
 settings.json.*
 .env.*
@@ -291,3 +295,7 @@ wheelhouse/
 release-assets/
 .wheel-smoke/
 .ruff_cache/
+
+/site/
+/site-offline/
+/notices/

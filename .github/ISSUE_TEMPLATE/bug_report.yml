@@ -1,0 +1,29 @@
+name: 问题反馈
+description: 报告启动、翻译、设置或界面异常
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这是公开页面。请勿上传私人 PDF、配置文件、密钥或原始日志。
+        如涉及安全问题，请按照 [私密反馈流程](https://github.com/ChenjieXu/babeldoc-desktop/blob/master/SECURITY.md) 联系维护者。
+  - type: input
+    id: environment
+    attributes:
+      label: 版本与运行环境
+      placeholder: 例如 0.2.0、macOS arm64、GitHub Release 安装
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 最小复现步骤
+      description: 请使用虚构数据。翻译问题可附服务商类型、语言方向、页码和输出模式。
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: 预期结果和实际结果
+      description: 如需提供截图或报错摘要，请先移除文档内容、私人路径、密钥和内部地址。
+    validations:
+      required: true

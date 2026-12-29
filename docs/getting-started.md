@@ -1,38 +1,69 @@
 # 快速开始
 
-## 下载桌面版本
+安装后，可以用本页提供的河流水位记录和配套术语表试译一页，检查模型、语言方向和版式。
 
-前往 [GitHub Releases](https://github.com/ChenjieXu/babeldoc-desktop/releases/latest)，根据系统下载对应文件：
+## 下载并校验桌面版
 
-| 系统 | 架构 | 文件后缀 |
+在 [GitHub Releases](https://github.com/ChenjieXu/babeldoc-desktop/releases) 选择一个版本，下载对应的压缩包和同一版本的 `SHA256SUMS.txt`。使用独立桌面包无需另装 Python。这里介绍的是当前源码，已发布版本的功能以各自的发布说明为准。
+
+| 系统 | 下载文件的后缀 | 校验通过后 |
 | --- | --- | --- |
-| macOS | Apple Silicon | `macos-arm64.zip` |
-| macOS | Intel | `macos-x64.zip` |
-| Windows | x64 | `windows-x64.zip` |
-| Linux | x64 | `linux-x64.tar.gz` |
+| macOS，Apple 芯片 | `macos-arm64.zip` | 解压后将 `BabelDOC.app` 拖入“应用程序” |
+| macOS，Intel 芯片 | `macos-x64.zip` | 同上 |
+| Windows x64 | `windows-x64.zip` | 全部解压后运行 `BabelDOC.exe` |
+| Linux x64 | `linux-x64.tar.gz` | 解压到空目录，在该目录中运行 `./BabelDOC` |
 
-下载后可使用 Release 中的 `SHA256SUMS.txt` 校验文件完整性。
+在下载目录中，按系统选择一条命令，计算**尚未解压的文件**的 SHA-256 值。将结果与校验文件中同名文件那一行的 64 位十六进制值对照，大小写不影响比较。如果不一致，停止安装并重新下载。
 
-!!! warning "首次启动提示"
-    当前构建未进行商业代码签名。macOS 或 Windows 可能要求你确认应用来源；请只从本仓库的正式 Release 下载。
+**macOS**
+
+```sh
+shasum -a 256 BabelDOC-v*-macos-*.zip
+```
+
+**Windows PowerShell**
+
+```powershell
+Get-FileHash -Algorithm SHA256 -Path .\BabelDOC-v*-windows-x64.zip
+```
+
+**Linux**
+
+```sh
+sha256sum BabelDOC-v*-linux-x64.tar.gz
+```
+
+当前构建流程使用 macOS 临时签名，尚未配置 Apple 公证或 Windows Authenticode 签名。校验值可用于检查下载内容是否一致。若系统提示来源未知，请确认发布仓库和下载版本，遵守设备的安装策略。
+
+使用离线手册时，下载同一版本的 `manual.zip` 结尾的压缩包，解压后打开 `manual/index.html`。保留整个文件夹即可在本机浏览截图和示例。外部链接需要网络。
 
 ## 从源码运行
 
-需要 Python 3.10 或更高版本，并建议使用 [uv](https://docs.astral.sh/uv/) 管理环境。
+已有源码时，在项目根目录执行最后两条命令。支持 Python 3.10 至 3.12，推荐使用 [uv](https://docs.astral.sh/uv/) 和 Python 3.12。
 
-```bash
+```sh
 git clone https://github.com/ChenjieXu/babeldoc-desktop.git
 cd babeldoc-desktop
-uv sync --frozen --extra dev
-uv run --frozen --extra dev python run.py
+uv sync --locked --python 3.12
+uv run --no-sync python run.py
 ```
 
-## 第一次配置
+应用需要图形环境。安装依赖及首次准备布局模型和字体资源可能需要联网。
 
-1. 打开右上角 **设置**。
-2. 在 **模型与服务** 中选择服务商并添加模型。
-3. 填写模型名称、API Key 和 Base URL。
-4. 保存设置并返回主工作台。
-5. 添加 PDF，确认本次任务选项，然后开始翻译。
+## 完成第一次翻译
 
-API Key 的存储方式和保护建议见[安全与隐私](security.md)。
+先下载[河流水位记录 PDF](assets/field-notes.pdf) 和[配套术语表 CSV](assets/field-terms.csv)。数据为虚构示例。已有源码时，这两个文件都在 `docs/assets/` 中。
+
+1. 打开 **设置 → 模型与服务**，按[模型配置示例](configuration.md)添加本机或远程模型。回到工作台，确认 **翻译模型** 显示所选名称。
+2. 将 `field-notes.pdf` 拖入 **文档翻译**，点击 **预览**，翻到第 2 页，点击 **用当前页设置翻译范围**。确认右侧页码为 `2`。本批次共用页码，这次只放这一份 PDF。
+3. 选择 **English → 简体中文** 和 **仅双语 PDF**。在 **术语表 → 选择文件** 中导入 `field-terms.csv`，暂时取消勾选 **自动提取术语**，便于检查已有术语表的效果。
+4. 查看 **输出内容**。在 **保存位置** 旁点击 **更改**，选择一个可写的空目录，点击 **开始翻译**。
+5. 完成后，在 **翻译结果** 中点击 **打开**。对照原文检查 `water level` 和 `river gauge` 是否译为“水位”和“河流水尺”，并核对数字及单位 `cm`。
+
+若要翻译全文，请重新添加原文件、清空页码并另选目录，以免覆盖试译文件。尝试其他文档前，请记得按需清空示例术语表。
+
+<figure class="product-shot" markdown>
+  ![工作台左侧显示待翻译文档与输出位置，右侧可调整翻译设置](assets/app-overview.png)
+</figure>
+
+本地预览不会发起模型请求。翻译及术语提取可能将文档内容发给配置的服务并产生费用。处理敏感文档前请阅读[安全与隐私](security.md)。
