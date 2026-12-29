@@ -41,4 +41,6 @@
 
 </div>
 
+想在本机浏览器中翻译 PDF？请参考 [BabelDOC WebUI 启动指南](https://chenjiexu.github.io/BabelDOC-WebUI/getting-started/)。
+
 本文档对应 0.3 系列。桌面界面为中文，另有 [English quick start](https://github.com/ChenjieXu/babeldoc-desktop/blob/master/README.en.md)。具体版本差异见[变更记录](https://github.com/ChenjieXu/babeldoc-desktop/blob/master/CHANGELOG.md)。
