@@ -62,6 +62,27 @@ class ReleaseConfigurationTests(unittest.TestCase):
         self.assertIn("## Publish", release_guide)
         self.assertIn("git tag -a", release_guide)
 
+    def test_pages_build_and_deployment_are_separate(self):
+        mkdocs = (PROJECT_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+        self.assertIn("site_url: https://chenjiexu.github.io/babeldoc-desktop/", mkdocs)
+        workflow = (PROJECT_ROOT / ".github/workflows/pages.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("pull_request", workflow)
+        self.assertIn("github.ref == 'refs/heads/master'", workflow)
+        self.assertNotIn("contents: write", workflow)
+        build, deploy = workflow.split("\n  deploy:\n")
+        self.assertIn("mkdocs build --strict", build)
+        self.assertIn("actions/upload-pages-artifact@", build)
+        self.assertIn("path: site", build)
+        self.assertNotIn("pages: write", build)
+        self.assertNotIn("id-token: write", build)
+        self.assertIn("needs: build", deploy)
+        self.assertIn("pages: write", deploy)
+        self.assertIn("id-token: write", deploy)
+        self.assertIn("actions/deploy-pages@", deploy)
+        self.assertNotIn("actions/checkout@", deploy)
+
     def test_readthedocs_site_and_product_readme_are_wired_together(self):
         readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
         readthedocs = (PROJECT_ROOT / ".readthedocs.yaml").read_text(
