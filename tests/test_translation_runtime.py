@@ -47,6 +47,8 @@ class TranslationRequestMappingTests(unittest.TestCase):
             runtime=RuntimeOverrides(lang_in="en", lang_out="zh", pages=None, qps=4),
         )
 
+        if request.output_dir is None:
+            self.fail("The request must specify an output directory")
         self.assertEqual(Path(request.output_dir), source_dir.absolute())
 
     def test_request_rejects_configuration_without_pdf_output(self):
@@ -189,44 +191,39 @@ class TranslationRequestMappingTests(unittest.TestCase):
         )
         worker = TranslationWorker(request)
 
-        class FakeTranslator:
-            def __init__(self, **kwargs):
-                self.kwargs = kwargs
-
-        class FakeBabelConfig:
-            @staticmethod
-            def create_max_pages_per_part_split_strategy(value):
-                return ("split", value)
-
-            def __init__(self, **kwargs):
-                self.kwargs = kwargs
-
         class FakeWatermark:
             Watermarked = "watermarked"
             NoWatermark = "no_watermark"
             Both = "both"
 
-        worker._OpenAITranslator = FakeTranslator
-        worker._TranslationConfig = FakeBabelConfig
-        worker._WatermarkOutputMode = FakeWatermark
-        worker._set_translate_rate_limiter = mock.Mock()
-        worker.doc_layout_model = object()
-
-        with mock.patch.object(worker, "_load_glossaries", return_value=["glossary"]):
+        with (
+            mock.patch.object(worker, "_OpenAITranslator"),
+            mock.patch.object(worker, "_TranslationConfig") as constructor,
+            mock.patch.object(worker, "_WatermarkOutputMode", FakeWatermark),
+            mock.patch.object(worker, "_set_translate_rate_limiter") as set_limit,
+            mock.patch.object(worker, "doc_layout_model", object()),
+            mock.patch.object(worker, "_load_glossaries", return_value=["glossary"]),
+        ):
+            split = constructor.create_max_pages_per_part_split_strategy
+            split.return_value = ("split", 10)
             built = worker._build_babeldoc_config()
 
-        self.assertEqual(built.kwargs["pages"], "2-3")
-        self.assertEqual(built.kwargs["output_dir"], "out")
-        self.assertEqual(built.kwargs["working_dir"], "work")
-        self.assertEqual(built.kwargs["watermark_output_mode"], "both")
-        self.assertEqual(built.kwargs["qps"], 8)
-        self.assertEqual(built.kwargs["min_text_length"], 7)
-        self.assertEqual(built.kwargs["custom_system_prompt"], "prompt")
-        self.assertEqual(built.kwargs["split_strategy"], ("split", 10))
-        self.assertTrue(built.kwargs["skip_form_render"])
-        self.assertTrue(built.kwargs["only_include_translated_page"])
-        self.assertEqual(built.kwargs["glossaries"], ["glossary"])
-        worker._set_translate_rate_limiter.assert_called_once_with(8)
+        split.assert_called_once_with(10)
+        constructor.assert_called_once()
+        self.assertIs(built, constructor.return_value)
+        kwargs = constructor.call_args.kwargs
+        self.assertEqual(kwargs["pages"], "2-3")
+        self.assertEqual(kwargs["output_dir"], "out")
+        self.assertEqual(kwargs["working_dir"], "work")
+        self.assertEqual(kwargs["watermark_output_mode"], "both")
+        self.assertEqual(kwargs["qps"], 8)
+        self.assertEqual(kwargs["min_text_length"], 7)
+        self.assertEqual(kwargs["custom_system_prompt"], "prompt")
+        self.assertEqual(kwargs["split_strategy"], ("split", 10))
+        self.assertTrue(kwargs["skip_form_render"])
+        self.assertTrue(kwargs["only_include_translated_page"])
+        self.assertEqual(kwargs["glossaries"], ["glossary"])
+        set_limit.assert_called_once_with(8)
 
 
 class ResultAndCancellationTests(unittest.TestCase):
@@ -295,6 +292,42 @@ class ResultAndCancellationTests(unittest.TestCase):
         self.assertTrue(worker.wait(1000))
         self.assertFalse(worker.isRunning())
 
+    def test_worker_stops_consuming_events_after_finish(self):
+        request = TranslationConfig(
+            input_file="input.pdf",
+            lang_in="en",
+            lang_out="zh",
+            model="model",
+            api_key="key",
+        )
+        result = mock.Mock(
+            original_pdf_path="/tmp/input.pdf",
+            total_seconds=1.0,
+            mono_pdf_path="/tmp/input.zh.mono.pdf",
+            dual_pdf_path="/tmp/input.zh.dual.pdf",
+            no_watermark_mono_pdf_path="/tmp/input.zh.mono.pdf",
+            no_watermark_dual_pdf_path="/tmp/input.zh.dual.pdf",
+            auto_extracted_glossary_path=None,
+        )
+
+        class HangingAfterFinish:
+            @staticmethod
+            async def async_translate(_config):
+                yield {"type": "finish", "translate_result": result}
+                await asyncio.Event().wait()
+
+        worker = TranslationWorker(request)
+        finished = []
+        worker.translation_finished.connect(finished.append)
+
+        with (
+            mock.patch.object(worker, "_high_level", HangingAfterFinish),
+            mock.patch.object(worker, "_build_babeldoc_config", return_value=object()),
+        ):
+            asyncio.run(asyncio.wait_for(worker._translate(), timeout=0.2))
+
+        self.assertEqual(finished[0]["monoPdfPath"], "/tmp/input.zh.mono.pdf")
+
     def test_cancel_interrupts_wait_for_onnx_initialization(self):
         started = threading.Event()
         release = threading.Event()
@@ -316,8 +349,8 @@ class ResultAndCancellationTests(unittest.TestCase):
 
         class InitializingWorker(TranslationWorker):
             async def _run_async(self):
-                self._DocLayoutModel = SlowModel
-                await self._load_onnx_model()
+                with mock.patch.object(self, "_DocLayoutModel", SlowModel):
+                    await self._load_onnx_model()
 
         worker = InitializingWorker(request, model_loader=_DocLayoutModelLoader())
         try:
@@ -352,8 +385,8 @@ class ResultAndCancellationTests(unittest.TestCase):
 
         class InitializingWorker(TranslationWorker):
             async def _run_async(self):
-                self._DocLayoutModel = SlowModel
-                self.loaded_model = await self._load_onnx_model()
+                with mock.patch.object(self, "_DocLayoutModel", SlowModel):
+                    self.loaded_model = await self._load_onnx_model()
 
         first = InitializingWorker(request, model_loader=shared_loader)
         second = InitializingWorker(request, model_loader=shared_loader)
@@ -428,6 +461,38 @@ class TranslationStoreOrchestrationTests(unittest.TestCase):
         self.assertEqual(completed, [2])
         self.assertEqual(len(store.result_files), 2)
 
+    def test_store_removes_each_upload_only_after_it_succeeds(self):
+        store, service = self._store_with_service()
+        store.add_uploaded_file(
+            UploadedFile(id="one", name="one.pdf", path="/tmp/one.pdf", size=1)
+        )
+        store.add_uploaded_file(
+            UploadedFile(id="two", name="two.pdf", path="/tmp/two.pdf", size=1)
+        )
+
+        store.start_batch([self._request("one"), self._request("two")])
+        service.translation_finished.emit({"monoPdfPath": "/tmp/one.mono.pdf"})
+        service.worker_finished.emit()
+
+        self.assertEqual([file.id for file in store.uploaded_files], ["two"])
+
+        service.translation_finished.emit({"monoPdfPath": "/tmp/two.mono.pdf"})
+        service.worker_finished.emit()
+
+        self.assertEqual(store.uploaded_files, [])
+
+    def test_store_keeps_failed_upload_for_retry(self):
+        store, service = self._store_with_service()
+        store.add_uploaded_file(
+            UploadedFile(id="one", name="one.pdf", path="/tmp/one.pdf", size=1)
+        )
+
+        store.start_batch([self._request("one")])
+        service.error_occurred.emit("provider failed")
+        service.worker_finished.emit()
+
+        self.assertEqual([file.id for file in store.uploaded_files], ["one"])
+
     def test_store_waits_for_worker_before_finishing_cancel(self):
         service = self.FakeService()
         with mock.patch(
@@ -489,7 +554,10 @@ class TranslationStoreOrchestrationTests(unittest.TestCase):
         service.worker_finished.emit()
 
         self.assertFalse(store.is_running)
-        self.assertIn("异常结束", store.error)
+        error = store.error
+        if error is None:
+            self.fail("A worker exiting without a terminal event must report an error")
+        self.assertIn("异常结束", error)
 
 
 if __name__ == "__main__":

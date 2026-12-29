@@ -2,7 +2,7 @@
 翻译相关的数据模型
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional, Literal
 from enum import Enum
 
@@ -93,6 +93,12 @@ class RuntimeOverrides:
     dual_translate_first: Optional[bool] = None
     auto_extract_glossary: Optional[bool] = None
     glossary_files: Optional[str] = None
+    output_dir: Optional[str] = None
+
+
+ResultFileType = Literal[
+    "单语 PDF", "双语 PDF", "无水印单语 PDF", "无水印双语 PDF", "术语表 CSV"
+]
 
 
 @dataclass(frozen=True)
@@ -101,9 +107,7 @@ class ResultFile:
 
     name: str
     path: str
-    file_type: Literal[
-        "单语 PDF", "双语 PDF", "无水印单语 PDF", "无水印双语 PDF", "术语表 CSV"
-    ]
+    file_type: ResultFileType
 
 
 @dataclass
@@ -114,7 +118,7 @@ class TranslationConfig:
     lang_in: str
     lang_out: str
     model: str
-    api_key: str
+    api_key: str = field(repr=False)
     base_url: Optional[str] = None
     pages: Optional[str] = None
     output_dir: Optional[str] = None
@@ -160,7 +164,7 @@ class TranslationConfig:
     doclayout_host: Optional[str] = None
     term_extraction_use_separate_config: bool = False
     term_extraction_model: Optional[str] = None
-    term_extraction_api_key: Optional[str] = None
+    term_extraction_api_key: Optional[str] = field(default=None, repr=False)
     term_extraction_base_url: Optional[str] = None
     term_extraction_reasoning: Optional[str] = None
 

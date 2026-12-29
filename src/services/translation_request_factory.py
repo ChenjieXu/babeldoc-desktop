@@ -1,10 +1,77 @@
 """Build typed translation requests from persisted settings and runtime overrides."""
 
+import sys
 from pathlib import Path
 from typing import Optional
 
 from src.models.settings import ModelConfig, Settings
 from src.models.translation import RuntimeOverrides, TranslationConfig, UploadedFile
+
+
+def validate_batch_destinations(requests: list[TranslationConfig]) -> list[Path]:
+    """BabelDOC names outputs using the source stem and target language."""
+
+    def key(path: Path) -> str:
+        value = str(path.resolve())
+        # macOS and Windows volumes are normally case insensitive.
+        return value.casefold() if sys.platform in ("darwin", "win32") else value
+
+    inputs = {key(Path(request.input_file)) for request in requests}
+    outputs = set()
+    existing = []
+    for request in requests:
+        if request.glossary_files:
+            inputs.update(
+                key(Path(path.strip()).expanduser())
+                for path in request.glossary_files.split(",")
+                if path.strip()
+            )
+    for request in requests:
+        directory = Path(request.output_dir or ".")
+        source = Path(request.input_file)
+        # Split output and Both mode can use both variants of a name.
+        suffixes = [""]
+        if request.watermark_mode == "both" or request.max_pages_per_part:
+            suffixes.append(".no_watermark")
+        elif request.watermark_mode == "no_watermark":
+            suffixes = [".no_watermark"]
+        for suffix in suffixes:
+            base = f"{source.stem}{suffix}.{request.lang_out}"
+            for extension, enabled in (
+                ("dual.pdf", request.output_dual),
+                ("mono.pdf", request.output_mono),
+                (
+                    "glossary.csv",
+                    request.auto_extract_glossary
+                    and request.save_auto_extracted_glossary,
+                ),
+            ):
+                if not enabled:
+                    continue
+                output = directory / f"{base}.{extension}"
+                destination = key(output)
+                if destination in inputs:
+                    raise ValueError(
+                        f"输出将覆盖队列中的源文件 {output.name}，请更改输出目录。"
+                    )
+                if destination in outputs:
+                    raise ValueError(
+                        f"同名文档 {source.name} 会写入同一输出目录。"
+                        "请改为保存到各自的源文件目录，或分批翻译并更改输出目录。"
+                    )
+                outputs.add(destination)
+                if output.exists():
+                    existing.append(output)
+    return existing
+
+
+def _model_url(settings: Settings, model: ModelConfig) -> Optional[str]:
+    if model.base_url:
+        return model.base_url
+    for provider in settings.providers.providers:
+        if any(candidate.id == model.id for candidate in provider.models):
+            return provider.default_base_url or None
+    return None
 
 
 def build_translation_request(
@@ -20,11 +87,24 @@ def build_translation_request(
     pdf = settings.pdf
     paths = settings.paths
     term = settings.term_extraction
+    target = paths.output_dir if runtime.output_dir is None else runtime.output_dir
     output_dir = (
-        Path(paths.output_dir).expanduser()
-        if paths.output_dir.strip()
+        Path(target.strip()).expanduser()
+        if target.strip()
         else Path(file.path).expanduser().absolute().parent
     )
+
+    auto_extract = runtime.auto_extract_glossary
+    if auto_extract is None:
+        auto_extract = trans.auto_extract_glossary
+    if (
+        auto_extract
+        and not pdf.only_parse_generate_pdf
+        and term.use_separate_config
+        and term.model_config_id
+        and term_model is None
+    ):
+        raise ValueError("原术语模型已移除，请重新选择术语模型或关闭独立配置")
 
     return TranslationConfig(
         input_file=file.path,
@@ -34,7 +114,7 @@ def build_translation_request(
         qps=runtime.qps,
         model=model.model_name,
         api_key=model.api_key,
-        base_url=model.base_url,
+        base_url=_model_url(settings, model),
         output_dir=str(output_dir),
         working_dir=paths.working_dir or None,
         glossary_files=(
@@ -59,11 +139,7 @@ def build_translation_request(
         pool_max_workers=trans.pool_max_workers,
         term_pool_max_workers=trans.term_pool_max_workers,
         custom_system_prompt=trans.custom_system_prompt,
-        auto_extract_glossary=(
-            runtime.auto_extract_glossary
-            if runtime.auto_extract_glossary is not None
-            else trans.auto_extract_glossary
-        ),
+        auto_extract_glossary=auto_extract,
         save_auto_extracted_glossary=trans.save_auto_extracted_glossary,
         add_formula_placehold_hint=trans.add_formula_placehold_hint,
         dual_translate_first=(
@@ -103,7 +179,9 @@ def build_translation_request(
             term_model.api_key if term_model else term.custom_api_key or None
         ),
         term_extraction_base_url=(
-            term_model.base_url if term_model else term.custom_base_url or None
+            _model_url(settings, term_model)
+            if term_model
+            else term.custom_base_url or None
         ),
         term_extraction_reasoning=term.reasoning or None,
     )

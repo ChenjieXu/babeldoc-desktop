@@ -2,18 +2,20 @@
 文档处理 Tab
 """
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QWidget,
-    QVBoxLayout,
-    QFormLayout,
-    QSpinBox,
     QCheckBox,
     QComboBox,
+    QFormLayout,
+    QFrame,
     QLabel,
     QScrollArea,
-    QFrame,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
 )
-from PySide6.QtCore import Qt
+
+from src.utils.constants import FONT_CODE_TO_DISPLAY
 
 
 class ProcessingTab(QWidget):
@@ -37,11 +39,11 @@ class ProcessingTab(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setStyleSheet("QScrollArea { background-color: #ffffff; border: none; }")
+        scroll.setObjectName("settings_page_scroll")
 
         # 内容容器
         content_widget = QWidget()
-        content_widget.setStyleSheet("background-color: #ffffff;")
+        content_widget.setObjectName("settings_page_content")
         layout = QVBoxLayout(content_widget)
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(16)
@@ -147,9 +149,8 @@ class ProcessingTab(QWidget):
         font_form.setSpacing(12)
 
         self.primary_font_family = QComboBox()
-        self.primary_font_family.addItems(
-            ["无", "serif (衬线)", "sans-serif (无衬线)", "script (手写)"]
-        )
+        for value, label in FONT_CODE_TO_DISPLAY.items():
+            self.primary_font_family.addItem(label, value)
         font_form.addRow("主要字体系列:", self.primary_font_family)
 
         layout.addLayout(font_form)
@@ -186,24 +187,12 @@ class ProcessingTab(QWidget):
         )
 
         # 设置字体
-        font_map = {
-            None: "无",
-            "serif": "serif (衬线)",
-            "sans-serif": "sans-serif (无衬线)",
-            "script": "script (手写)",
-        }
-        font_text = font_map.get(pdf.primary_font_family, "无")
-        self.primary_font_family.setCurrentText(font_text)
+        self.primary_font_family.setCurrentIndex(
+            max(0, self.primary_font_family.findData(pdf.primary_font_family))
+        )
 
     def save_settings(self):
         """保存设置"""
-        font_reverse_map = {
-            "无": None,
-            "serif (衬线)": "serif",
-            "sans-serif (无衬线)": "sans-serif",
-            "script (手写)": "script",
-        }
-
         self.settings_store.update_pdf_settings(
             split_short_lines=self.split_short_lines.isChecked(),
             short_line_split_factor=self.short_line_split_factor.value() / 100.0,
@@ -217,7 +206,5 @@ class ProcessingTab(QWidget):
             / 100.0,
             figure_table_protection_threshold=self.figure_table_protection_threshold.value()
             / 100.0,
-            primary_font_family=font_reverse_map.get(
-                self.primary_font_family.currentText()
-            ),
+            primary_font_family=self.primary_font_family.currentData(),
         )

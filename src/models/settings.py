@@ -21,7 +21,7 @@ class ModelConfig:
     id: str
     display_name: str
     model_name: str
-    api_key: str
+    api_key: str = field(repr=False)
     base_url: Optional[str] = None
     enable_json_mode: bool = False
     send_dashscope_header: bool = False
@@ -54,7 +54,7 @@ class TermExtractionSettings:
 
     use_separate_config: bool = False
     model_config_id: str = ""
-    custom_api_key: str = ""
+    custom_api_key: str = field(default="", repr=False)
     custom_base_url: str = ""
     custom_model: str = ""
     reasoning: str = ""

@@ -277,3 +277,17 @@ out/
 
 BabelDOC/
 CLAUDE.md
+
+# Local PDFs, terminology exports and credentials
+*.[pP][dD][fF]
+*.glossary.csv
+settings.json
+settings.json.*
+.env.*
+!.env.example
+
+# Packaging and local verification
+wheelhouse/
+release-assets/
+.wheel-smoke/
+.ruff_cache/

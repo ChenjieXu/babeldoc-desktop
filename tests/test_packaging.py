@@ -46,7 +46,7 @@ class PackagingConfigurationTests(unittest.TestCase):
         with Image.open(icon_dir / "icon.png") as png_icon:
             self.assertEqual(png_icon.size, (1024, 1024))
             self.assertEqual(png_icon.mode, "RGBA")
-            self.assertEqual(png_icon.getpixel((0, 0))[3], 0)
+            self.assertEqual(png_icon.getchannel("A").getpixel((0, 0)), 0)
 
         with Image.open(icon_dir / "icon.ico") as windows_icon:
             sizes = windows_icon.info["sizes"]

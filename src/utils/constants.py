@@ -2,32 +2,28 @@
 共享常量定义
 """
 
-# 语言映射 - 代码到显示名称
-LANG_CODE_TO_DISPLAY = {
-    "zh": "中文 (zh)",
-    "en": "English (en)",
-    "ja": "日本語 (ja)",
-    "ko": "한국어 (ko)",
-    "fr": "Français (fr)",
-    "de": "Deutsch (de)",
-    "es": "Español (es)",
-    "pt": "Português (pt)",
-    "ru": "Русский (ru)",
-    "ar": "العربية (ar)",
-    "it": "Italiano (it)",
-}
+LANGUAGE_ITEMS = [
+    ("English", "en"),
+    ("简体中文", "zh"),
+    ("日本語", "ja"),
+    ("한국어", "ko"),
+    ("Français", "fr"),
+    ("Deutsch", "de"),
+    ("Español", "es"),
+    ("Português", "pt"),
+    ("Русский", "ru"),
+    ("العربية", "ar"),
+    ("Italiano", "it"),
+]
 
-# 语言映射 - 显示名称到代码
-LANG_DISPLAY_TO_CODE = {v: k for k, v in LANG_CODE_TO_DISPLAY.items()}
 
 # 水印模式映射
 WATERMARK_CODE_TO_DISPLAY = {
-    "watermarked": "watermarked (带水印)",
-    "no_watermark": "no_watermark (无水印)",
-    "both": "both (两者都输出)",
+    "watermarked": "带水印",
+    "no_watermark": "无水印",
+    "both": "同时输出带水印和无水印版本",
 }
 
-WATERMARK_DISPLAY_TO_CODE = {v: k for k, v in WATERMARK_CODE_TO_DISPLAY.items()}
 
 # 字体映射
 FONT_CODE_TO_DISPLAY = {
@@ -37,7 +33,6 @@ FONT_CODE_TO_DISPLAY = {
     "script": "script (手写)",
 }
 
-FONT_DISPLAY_TO_CODE = {v: k for k, v in FONT_CODE_TO_DISPLAY.items()}
 
 # 服务商默认模型
 PROVIDER_DEFAULT_MODELS = {

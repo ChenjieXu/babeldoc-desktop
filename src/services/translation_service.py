@@ -6,12 +6,24 @@ import threading
 import traceback
 from concurrent.futures import Future
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Lock
-from typing import Optional
+from collections.abc import Callable
+from types import ModuleType
+from typing import TYPE_CHECKING, Optional
 
 from PySide6.QtCore import QObject, QThread, Signal
 
 from src.models.translation import TranslationConfig
+from src.utils.config_secrets import resolve_api_key
+
+if TYPE_CHECKING:
+    from babeldoc.docvision.doclayout import DocLayoutModel
+    from babeldoc.format.pdf.translation_config import (
+        TranslationConfig as BabelDocTranslationConfig,
+        WatermarkOutputMode,
+    )
+    from babeldoc.translator.translator import OpenAITranslator
 
 
 # BabelDOC/OpenCV can use deep native/Python call stacks on complex documents.
@@ -71,33 +83,76 @@ class TranslationWorker(QThread):
     ):
         super().__init__()
         self.request = request
+        self._workspace: TemporaryDirectory[str] | None = None
+        self._runtime_working_dir = request.working_dir
         self._cancel_requested = threading.Event()
-        self._babeldoc_config = None
-        self._high_level = None
-        self._TranslationConfig = None
-        self._WatermarkOutputMode = None
-        self._OpenAITranslator = None
-        self._set_translate_rate_limiter = None
-        self._DocLayoutModel = None
-        self._RpcDocLayoutModel = None
+        self._babeldoc_config: BabelDocTranslationConfig | None = None
+        self._high_level: ModuleType | None = None
+        self._TranslationConfig: type[BabelDocTranslationConfig] | None = None
+        self._WatermarkOutputMode: type[WatermarkOutputMode] | None = None
+        self._OpenAITranslator: type[OpenAITranslator] | None = None
+        self._set_translate_rate_limiter: Callable[[int], None] | None = None
+        self._DocLayoutModel: type[DocLayoutModel] | None = None
+        self._close_clients: list[Callable[[], None]] = []
+        self._api_key = request.api_key
+        self._term_api_key = request.term_extraction_api_key or ""
         self.doc_layout_model = None
         self._model_loader = model_loader or _doc_layout_model_loader
 
     def run(self) -> None:
         try:
+            if self.request.working_dir:
+                # The SDK removes <working_dir>/<stem>/part_N recursively. Give
+                # each job an isolated root and keep even a ".." stem inside it.
+                root = Path(self.request.working_dir).expanduser()
+                root.mkdir(parents=True, exist_ok=True)
+                self._workspace = TemporaryDirectory(prefix="babeldoc-", dir=root)
+                work = Path(self._workspace.name) / "work"
+                work.mkdir()
+                self._runtime_working_dir = str(work)
             asyncio.run(self._run_async())
         except asyncio.CancelledError:
             self.log_message.emit("翻译已取消")
-        except Exception as exc:
-            self.log_message.emit(f"详细错误:\n{traceback.format_exc()}")
-            self.error_occurred.emit(f"翻译失败: {exc}\n\n请查看日志获取详细信息")
+        except (Exception, SystemExit) as exc:
+            # BabelDOC 0.5.22 can call exit(1) if creating its cache fails.
+            self.log_message.emit(self._redact(traceback.format_exc()))
+            self.error_occurred.emit(self._redact(f"翻译失败: {exc}"))
         finally:
             self._cleanup()
 
+    @property
+    def _needs_term_translator(self) -> bool:
+        return (
+            not self.request.only_parse_generate_pdf
+            and self.request.auto_extract_glossary
+            and self.request.term_extraction_use_separate_config
+        )
+
+    def _redact(self, message: str) -> str:
+        for value in sorted((self._api_key, self._term_api_key), key=len, reverse=True):
+            if value:
+                message = message.replace(value, "[已隐藏]")
+        return message
+
     async def _run_async(self) -> None:
+        self._raise_if_cancelled()
+        self._api_key = resolve_api_key(self.request.api_key)
+        if self._needs_term_translator:
+            if (
+                not self.request.term_extraction_model
+                or not self.request.term_extraction_base_url
+            ):
+                raise ValueError("请为独立术语模型指定模型名称和 Base URL")
+            self._term_api_key = resolve_api_key(self._term_api_key)
         await self._initialize()
         self._raise_if_cancelled()
-        await self._translate()
+        if self.request.watermark_mode == "both":
+            from src.services.babeldoc_config import watermark_compatibility
+
+            with watermark_compatibility(self._high_level):
+                await self._translate()
+        else:
+            await self._translate()
 
     def _raise_if_cancelled(self) -> None:
         if self._cancel_requested.is_set():
@@ -108,9 +163,7 @@ class TranslationWorker(QThread):
         try:
             import babeldoc.format.pdf.high_level as high_level
             from babeldoc.docvision.doclayout import DocLayoutModel
-            from babeldoc.format.pdf.translation_config import (
-                TranslationConfig as BabelDocTranslationConfig,
-            )
+            from src.services.babeldoc_config import DesktopTranslationConfig
             from babeldoc.format.pdf.translation_config import WatermarkOutputMode
             from babeldoc.translator.translator import (
                 OpenAITranslator,
@@ -118,7 +171,7 @@ class TranslationWorker(QThread):
             )
 
             self._high_level = high_level
-            self._TranslationConfig = BabelDocTranslationConfig
+            self._TranslationConfig = DesktopTranslationConfig
             self._WatermarkOutputMode = WatermarkOutputMode
             self._OpenAITranslator = OpenAITranslator
             self._set_translate_rate_limiter = set_translate_rate_limiter
@@ -132,7 +185,6 @@ class TranslationWorker(QThread):
             if self.request.doclayout_host:
                 from babeldoc.docvision.rpc_doclayout import RpcDocLayoutModel
 
-                self._RpcDocLayoutModel = RpcDocLayoutModel
                 self.doc_layout_model = RpcDocLayoutModel(
                     host=self.request.doclayout_host
                 )
@@ -145,20 +197,20 @@ class TranslationWorker(QThread):
             self._raise_if_cancelled()
             self.log_message.emit("步骤 4/4: 初始化完成")
         except ImportError as exc:
-            self.log_message.emit(f"模块导入失败:\n{traceback.format_exc()}")
             raise RuntimeError(
                 f"缺少必要的依赖库: {exc}\n\n请确保已正确安装 BabelDOC 及其依赖"
             ) from exc
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            self.log_message.emit(f"初始化失败:\n{traceback.format_exc()}")
             raise RuntimeError(
                 f"初始化失败: {exc}\n\n请检查模型文件或 RPC 文档布局服务"
             ) from exc
 
     async def _load_onnx_model(self):
         """Await the shared ONNX load while allowing this consumer to cancel."""
+        if self._DocLayoutModel is None:
+            raise RuntimeError("文档布局模块尚未初始化")
         result = self._model_loader.get_future(self._DocLayoutModel.load_onnx)
         while not result.done():
             self._raise_if_cancelled()
@@ -167,18 +219,21 @@ class TranslationWorker(QThread):
 
     def _build_translator(self, *, for_term_extraction: bool = False):
         request = self.request
+        if self._OpenAITranslator is None:
+            raise RuntimeError("翻译模块尚未初始化")
         if for_term_extraction:
-            model = request.term_extraction_model or request.model
-            api_key = request.term_extraction_api_key or request.api_key
-            base_url = request.term_extraction_base_url or request.base_url
+            # A separate endpoint must not inherit the main provider's credential.
+            model = request.term_extraction_model
+            api_key = self._term_api_key
+            base_url = request.term_extraction_base_url
             reasoning = request.term_extraction_reasoning or None
         else:
             model = request.model
-            api_key = request.api_key
+            api_key = self._api_key
             base_url = request.base_url
             reasoning = None
 
-        return self._OpenAITranslator(
+        translator = self._OpenAITranslator(
             lang_in=request.lang_in,
             lang_out=request.lang_out,
             model=model,
@@ -190,6 +245,11 @@ class TranslationWorker(QThread):
             send_temperature=not request.no_send_temperature,
             reasoning=reasoning,
         )
+
+        client = getattr(translator, "client", None)
+        if client is not None:
+            self._close_clients.append(client.close)
+        return translator
 
     def _load_glossaries(self) -> list:
         if not self.request.glossary_files:
@@ -214,10 +274,16 @@ class TranslationWorker(QThread):
 
     def _build_babeldoc_config(self):
         request = self.request
+        if (
+            self._set_translate_rate_limiter is None
+            or self._WatermarkOutputMode is None
+            or self._TranslationConfig is None
+        ):
+            raise RuntimeError("翻译配置模块尚未初始化")
         translator = self._build_translator()
         term_translator = (
             self._build_translator(for_term_extraction=True)
-            if request.term_extraction_use_separate_config
+            if self._needs_term_translator
             else translator
         )
         self._set_translate_rate_limiter(request.qps)
@@ -226,7 +292,10 @@ class TranslationWorker(QThread):
             "watermarked": self._WatermarkOutputMode.Watermarked,
             "no_watermark": self._WatermarkOutputMode.NoWatermark,
             "both": self._WatermarkOutputMode.Both,
-        }.get(request.watermark_mode, self._WatermarkOutputMode.Watermarked)
+        }.get(
+            request.watermark_mode or "watermarked",
+            self._WatermarkOutputMode.Watermarked,
+        )
 
         split_strategy = None
         if request.max_pages_per_part:
@@ -236,7 +305,7 @@ class TranslationWorker(QThread):
                 )
             )
 
-        return self._TranslationConfig(
+        config = self._TranslationConfig(
             input_file=request.input_file,
             translator=translator,
             term_extraction_translator=term_translator,
@@ -245,7 +314,7 @@ class TranslationWorker(QThread):
             lang_out=request.lang_out,
             pages=request.pages,
             output_dir=request.output_dir,
-            working_dir=request.working_dir,
+            working_dir=self._runtime_working_dir,
             no_dual=not request.output_dual,
             no_mono=not request.output_mono,
             watermark_output_mode=watermark_mode,
@@ -283,8 +352,14 @@ class TranslationWorker(QThread):
             merge_alternating_line_numbers=request.merge_alternating_line_numbers,
             glossaries=self._load_glossaries(),
         )
+        # BabelDOC 0.5.22 implicitly enables translated-first in compatibility
+        # mode. Keep the cleanup/text fixes but honor the explicit layout.
+        config.dual_translate_first = request.dual_translate_first
+        return config
 
     async def _translate(self) -> None:
+        if self._high_level is None:
+            raise RuntimeError("翻译模块尚未初始化")
         self.log_message.emit("开始翻译...")
         self._babeldoc_config = self._build_babeldoc_config()
         if self._cancel_requested.is_set():
@@ -292,12 +367,14 @@ class TranslationWorker(QThread):
             self._raise_if_cancelled()
 
         async for event in self._high_level.async_translate(self._babeldoc_config):
+            event_type = event.get("type")
             if self._cancel_requested.is_set():
                 self._babeldoc_config.cancel_translation()
+                if event_type in ("error", "finish"):
+                    break
                 continue
 
-            event_type = event.get("type")
-            if event_type == "progress_update":
+            if event_type in ("progress_start", "progress_update", "progress_end"):
                 self.progress_update.emit(
                     event.get("stage", ""),
                     int(event.get("overall_progress", 0)),
@@ -305,10 +382,14 @@ class TranslationWorker(QThread):
                     int(event.get("stage_total", 0)),
                 )
             elif event_type == "error":
-                self.error_occurred.emit(str(event.get("error", "Unknown error")))
+                self.error_occurred.emit(
+                    self._redact(str(event.get("error") or "未知翻译错误"))
+                )
+                break
             elif event_type == "finish":
                 result = event.get("translate_result")
                 self.translation_finished.emit(self._serialize_result(result))
+                break
 
         if self._cancel_requested.is_set():
             self.log_message.emit("翻译已取消")
@@ -332,21 +413,29 @@ class TranslationWorker(QThread):
     def request_cancel(self) -> None:
         """Request cooperative cancellation without blocking the caller."""
         self._cancel_requested.set()
-        if self._babeldoc_config is not None:
-            self._babeldoc_config.cancel_translation()
+        config = self._babeldoc_config
+        if config is not None:
+            config.cancel_translation()
         else:
             self.log_message.emit("正在取消初始化...")
 
     def _cleanup(self) -> None:
+        # asyncio.run has joined the BabelDOC executor before we close its clients.
+        while self._close_clients:
+            try:
+                self._close_clients.pop()()
+            except Exception:
+                self.log_message.emit("关闭翻译服务连接失败")
         self._babeldoc_config = None
         self.doc_layout_model = None
-        self._high_level = None
-        self._TranslationConfig = None
-        self._WatermarkOutputMode = None
-        self._OpenAITranslator = None
-        self._set_translate_rate_limiter = None
-        self._DocLayoutModel = None
-        self._RpcDocLayoutModel = None
+        self._api_key = self._term_api_key = ""
+        if self._workspace is not None:
+            try:
+                self._workspace.cleanup()
+            except OSError as exc:
+                self.log_message.emit(f"无法清理本次任务临时目录：{exc}")
+            self._workspace = None
+            self._runtime_working_dir = self.request.working_dir
 
 
 class TranslationService(QObject):
@@ -365,7 +454,7 @@ class TranslationService(QObject):
 
     def start_translation(self, request: TranslationConfig) -> None:
         with self._lock:
-            if self._worker is not None and self._worker.isRunning():
+            if self._worker is not None:
                 raise RuntimeError("前一个翻译任务仍在结束，请稍候")
 
             worker = TranslationWorker(request)
@@ -375,7 +464,12 @@ class TranslationService(QObject):
             worker.translation_finished.connect(self.translation_finished.emit)
             worker.log_message.connect(self.log_message.emit)
             worker.finished.connect(self._on_worker_finished)
-            worker.start()
+            try:
+                worker.start()
+            except Exception:
+                self._worker = None
+                worker.deleteLater()
+                raise
 
     def cancel_translation(self) -> None:
         """Request cancellation and return immediately to the GUI event loop."""
@@ -387,15 +481,15 @@ class TranslationService(QObject):
     def _on_worker_finished(self) -> None:
         worker = self.sender()
         with self._lock:
-            if worker is self._worker:
-                self._worker = None
-        if isinstance(worker, QObject):
-            worker.deleteLater()
+            if worker is None or worker is not self._worker:
+                return
+            self._worker = None
+        worker.deleteLater()
         self.worker_finished.emit()
 
     def is_running(self) -> bool:
         with self._lock:
-            return self._worker is not None and self._worker.isRunning()
+            return self._worker is not None
 
 
 _translation_service: Optional[TranslationService] = None

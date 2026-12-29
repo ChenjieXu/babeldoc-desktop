@@ -2,18 +2,20 @@
 PDF 输出 Tab
 """
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QWidget,
-    QVBoxLayout,
-    QFormLayout,
-    QComboBox,
-    QSpinBox,
     QCheckBox,
+    QComboBox,
+    QFormLayout,
+    QFrame,
     QLabel,
     QScrollArea,
-    QFrame,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
 )
-from PySide6.QtCore import Qt
+
+from src.utils.constants import WATERMARK_CODE_TO_DISPLAY
 
 
 class PDFOutputTab(QWidget):
@@ -37,11 +39,11 @@ class PDFOutputTab(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setStyleSheet("QScrollArea { background-color: #ffffff; border: none; }")
+        scroll.setObjectName("settings_page_scroll")
 
         # 内容容器
         content_widget = QWidget()
-        content_widget.setStyleSheet("background-color: #ffffff;")
+        content_widget.setObjectName("settings_page_content")
         layout = QVBoxLayout(content_widget)
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(16)
@@ -74,9 +76,8 @@ class PDFOutputTab(QWidget):
         watermark_form.setSpacing(12)
 
         self.watermark_mode = QComboBox()
-        self.watermark_mode.addItems(
-            ["watermarked (带水印)", "no_watermark (无水印)", "both (两者都输出)"]
-        )
+        for value, label in WATERMARK_CODE_TO_DISPLAY.items():
+            self.watermark_mode.addItem(label, value)
         watermark_form.addRow("水印模式:", self.watermark_mode)
 
         layout.addLayout(watermark_form)
@@ -95,7 +96,7 @@ class PDFOutputTab(QWidget):
         self.enhance_compatibility = QCheckBox("增强兼容性")
         processing_layout.addWidget(self.enhance_compatibility)
 
-        self.dual_translate_first = QCheckBox("双语翻译优先")
+        self.dual_translate_first = QCheckBox("双语 PDF 中译文在左或在前")
         processing_layout.addWidget(self.dual_translate_first)
 
         self.disable_rich_text_translate = QCheckBox("禁用富文本翻译")
@@ -123,7 +124,7 @@ class PDFOutputTab(QWidget):
         other_layout = QVBoxLayout()
         other_layout.setSpacing(12)
 
-        self.use_alternating_pages_dual = QCheckBox("使用交替页面双语")
+        self.use_alternating_pages_dual = QCheckBox("原文与译文按页交替排列")
         other_layout.addWidget(self.use_alternating_pages_dual)
 
         self.skip_scanned_detection = QCheckBox("跳过扫描检测")
@@ -170,13 +171,9 @@ class PDFOutputTab(QWidget):
         self.auto_enable_ocr_workaround.setChecked(pdf.auto_enable_ocr_workaround)
 
         # 设置水印模式
-        watermark_map = {
-            "watermarked": "watermarked (带水印)",
-            "no_watermark": "no_watermark (无水印)",
-            "both": "both (两者都输出)",
-        }
-        watermark_text = watermark_map.get(pdf.watermark_mode, "watermarked (带水印)")
-        self.watermark_mode.setCurrentText(watermark_text)
+        self.watermark_mode.setCurrentIndex(
+            max(0, self.watermark_mode.findData(pdf.watermark_mode))
+        )
 
         # 设置最大页数
         if pdf.max_pages_per_part:
@@ -186,18 +183,10 @@ class PDFOutputTab(QWidget):
 
     def save_settings(self):
         """保存设置"""
-        watermark_reverse_map = {
-            "watermarked (带水印)": "watermarked",
-            "no_watermark (无水印)": "no_watermark",
-            "both (两者都输出)": "both",
-        }
-
         self.settings_store.update_pdf_settings(
             output_dual=self.output_dual.isChecked(),
             output_mono=self.output_mono.isChecked(),
-            watermark_mode=watermark_reverse_map.get(
-                self.watermark_mode.currentText(), "watermarked"
-            ),
+            watermark_mode=self.watermark_mode.currentData(),
             skip_clean=self.skip_clean.isChecked(),
             enhance_compatibility=self.enhance_compatibility.isChecked(),
             dual_translate_first=self.dual_translate_first.isChecked(),

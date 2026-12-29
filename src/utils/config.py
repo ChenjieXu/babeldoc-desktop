@@ -10,7 +10,8 @@ import types
 from copy import deepcopy
 from pathlib import Path
 from typing import Dict, Any, Literal, Optional, Union, get_args, get_origin
-from dataclasses import fields
+from dataclasses import asdict, fields
+from uuid import uuid4
 
 from src.models.settings import Settings, create_default_settings
 
@@ -27,103 +28,10 @@ def _restrict_permissions(path: Path, mode: int) -> None:
         logger.warning("无法收紧配置权限 %s: %s", path, exc)
 
 
-# 字段名映射：dataclass字段 -> JSON字段
-FIELD_MAPPINGS = {
-    "default_base_url": "defaultBaseUrl",
-    "is_builtin": "isBuiltin",
-    "display_name": "displayName",
-    "model_name": "modelName",
-    "api_key": "apiKey",
-    "base_url": "baseUrl",
-    "enable_json_mode": "enableJsonMode",
-    "send_dashscope_header": "sendDashscopeHeader",
-    "no_send_temperature": "noSendTemperature",
-    "use_separate_config": "useSeparateConfig",
-    "model_config_id": "modelConfigId",
-    "custom_api_key": "customApiKey",
-    "custom_base_url": "customBaseUrl",
-    "custom_model": "customModel",
-    "lang_in": "langIn",
-    "lang_out": "langOut",
-    "min_text_length": "minTextLength",
-    "pool_max_workers": "poolMaxWorkers",
-    "term_pool_max_workers": "termPoolMaxWorkers",
-    "custom_system_prompt": "customSystemPrompt",
-    "auto_extract_glossary": "autoExtractGlossary",
-    "disable_same_text_fallback": "disableSameTextFallback",
-    "add_formula_placehold_hint": "addFormulaPlaceholdHint",
-    "ignore_cache": "ignoreCache",
-    "save_auto_extracted_glossary": "saveAutoExtractedGlossary",
-    "output_dual": "outputDual",
-    "output_mono": "outputMono",
-    "watermark_mode": "watermarkMode",
-    "skip_clean": "skipClean",
-    "dual_translate_first": "dualTranslateFirst",
-    "disable_rich_text_translate": "disableRichTextTranslate",
-    "enhance_compatibility": "enhanceCompatibility",
-    "use_alternating_pages_dual": "useAlternatingPagesDual",
-    "max_pages_per_part": "maxPagesPerPart",
-    "skip_scanned_detection": "skipScannedDetection",
-    "ocr_workaround": "ocrWorkaround",
-    "auto_enable_ocr_workaround": "autoEnableOcrWorkaround",
-    "split_short_lines": "splitShortLines",
-    "short_line_split_factor": "shortLineSplitFactor",
-    "primary_font_family": "primaryFontFamily",
-    "formular_font_pattern": "formularFontPattern",
-    "formular_char_pattern": "formularCharPattern",
-    "skip_form_render": "skipFormRender",
-    "skip_curve_render": "skipCurveRender",
-    "only_parse_generate_pdf": "onlyParseGeneratePdf",
-    "remove_non_formula_lines": "removeNonFormulaLines",
-    "non_formula_line_iou_threshold": "nonFormulaLineIouThreshold",
-    "figure_table_protection_threshold": "figureTableProtectionThreshold",
-    "translate_table_text": "translateTableText",
-    "only_include_translated_page": "onlyIncludeTranslatedPage",
-    "merge_alternating_line_numbers": "mergeAlternatingLineNumbers",
-    "doclayout_host": "doclayoutHost",
-    "output_dir": "outputDir",
-    "working_dir": "workingDir",
-    "glossary_files": "glossaryFiles",
-    "selected_model_id": "selectedModelId",
-}
-
-# 反向映射
-REVERSE_MAPPINGS = {v: k for k, v in FIELD_MAPPINGS.items()}
-
-
 def _to_camel_case(key: str) -> str:
-    """将snake_case转换为camelCase"""
-    return FIELD_MAPPINGS.get(
-        key,
-        "".join(
-            word.capitalize() if i > 0 else word
-            for i, word in enumerate(key.split("_"))
-        ),
-    )
-
-
-def _to_snake_case(key: str) -> str:
-    """将camelCase转换为snake_case"""
-    return REVERSE_MAPPINGS.get(
-        key, "".join("_" + c.lower() if c.isupper() else c for c in key).lstrip("_")
-    )
-
-
-def _convert_dict_keys(data: Dict[str, Any], converter) -> Dict[str, Any]:
-    """递归转换字典的键"""
-    result = {}
-    for key, value in data.items():
-        new_key = converter(key)
-        if isinstance(value, dict):
-            result[new_key] = _convert_dict_keys(value, converter)
-        elif isinstance(value, list):
-            result[new_key] = [
-                _convert_dict_keys(item, converter) if isinstance(item, dict) else item
-                for item in value
-            ]
-        else:
-            result[new_key] = value
-    return result
+    """The JSON schema is the camel-case spelling of each dataclass field."""
+    first, *rest = key.split("_")
+    return first + "".join(word.capitalize() for word in rest)
 
 
 def get_config_dir() -> Path:
@@ -157,23 +65,32 @@ def get_settings_path() -> Path:
 
 
 def load_settings() -> Dict[str, Any]:
-    """加载设置"""
-    settings_path = get_settings_path()
-    if settings_path.exists():
-        _restrict_permissions(settings_path, 0o600)
-        try:
-            with open(settings_path, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except json.JSONDecodeError as e:
-            logger.error(f"配置文件格式错误，将使用默认设置: {e}")
-            backup_path = settings_path.with_suffix(".json.bak")
-            try:
-                settings_path.rename(backup_path)
-                logger.info(f"已备份损坏的配置文件到: {backup_path}")
-            except OSError:
-                pass
-        except (PermissionError, OSError) as e:
-            logger.error(f"无法读取配置文件: {e}")
+    """Recover corrupt JSON without treating a read failure as a fresh install."""
+    path = get_settings_path()
+    try:
+        with open(path, "r", encoding="utf-8-sig") as stream:
+            _restrict_permissions(path, 0o600)
+            data = json.load(stream)
+        if isinstance(data, dict):
+            return data
+    except FileNotFoundError:
+        return settings_to_dict(create_default_settings())
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        pass
+    except OSError as exc:
+        raise OSError(f"无法读取设置，请检查文件权限。原文件保留在 {path}") from exc
+
+    # Never overwrite a previous recovery copy.
+    backup = path.with_suffix(".json.bak")
+    if backup.exists():
+        backup = path.with_suffix(f".json.bak.{uuid4().hex}")
+    try:
+        path.rename(backup)
+    except OSError as exc:
+        raise OSError(
+            f"无法备份损坏的设置，请检查目录权限。原文件保留在 {path}"
+        ) from exc
+    logger.warning("已备份损坏的配置文件到 %s，将使用默认设置", backup)
     return settings_to_dict(create_default_settings())
 
 
@@ -187,16 +104,17 @@ def save_settings(settings: Dict[str, Any]):
         config_dir.mkdir(parents=True, exist_ok=True)
         _restrict_permissions(config_dir, 0o700)
 
-        fd, temp_name = tempfile.mkstemp(
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
             dir=config_dir,
             prefix=f".{settings_path.name}.",
             suffix=".tmp",
-        )
-        temp_path = Path(temp_name)
-        if os.name == "posix":
-            os.fchmod(fd, 0o600)
-
-        with os.fdopen(fd, "w", encoding="utf-8") as file_handle:
+            delete=False,
+        ) as file_handle:
+            temp_path = Path(file_handle.name)
+            if os.name == "posix":
+                os.fchmod(file_handle.fileno(), 0o600)
             json.dump(settings, file_handle, indent=2, ensure_ascii=False)
             file_handle.flush()
             os.fsync(file_handle.fileno())
@@ -218,26 +136,12 @@ def save_settings(settings: Dict[str, Any]):
 def settings_to_dict(settings: Settings) -> Dict[str, Any]:
     """将 Settings 对象转换为字典（使用映射后的字段名）"""
 
-    def convert(obj) -> Dict[str, Any]:
-        """递归转换dataclass为字典，应用字段名映射"""
-        if not hasattr(obj, "__dataclass_fields__"):
-            return obj
-        result = {}
-        for field in fields(obj):
-            value = getattr(obj, field.name)
-            json_key = _to_camel_case(field.name)
-            if isinstance(value, list):
-                result[json_key] = [
-                    convert(item) if hasattr(item, "__dataclass_fields__") else item
-                    for item in value
-                ]
-            elif hasattr(value, "__dataclass_fields__"):
-                result[json_key] = convert(value)
-            else:
-                result[json_key] = value
-        return result
-
-    return convert(settings)
+    return asdict(
+        settings,
+        dict_factory=lambda pairs: {
+            _to_camel_case(name): value for name, value in pairs
+        },
+    )
 
 
 def dict_to_settings(data: Dict[str, Any]) -> Settings:
@@ -301,7 +205,7 @@ def dict_to_settings(data: Dict[str, Any]) -> Settings:
                 candidate = raw_mapping[field.name]
             else:
                 continue
-            if candidate is None and isinstance(values[field.name], str):
+            if candidate is None and field.type is str:
                 # Older UI versions serialized empty path/pattern fields as null.
                 candidate = ""
             if value_matches(candidate, field.type):
@@ -316,7 +220,6 @@ def dict_to_settings(data: Dict[str, Any]) -> Settings:
         provider.id: deepcopy(provider) for provider in defaults.providers.providers
     }
     parsed_by_id: Dict[str, Provider] = {}
-    custom_order: list[str] = []
 
     if isinstance(raw_providers, list):
         for index, raw_provider in enumerate(raw_providers):
@@ -378,30 +281,18 @@ def dict_to_settings(data: Dict[str, Any]) -> Settings:
             else:
                 logger.warning("忽略类型错误的模型列表: %s.models", provider_id)
 
-            provider = Provider(
+            builtin = raw_provider.get("isBuiltin", raw_provider.get("is_builtin"))
+            icon = raw_provider.get("icon")
+            parsed_by_id[provider_id] = Provider(
                 id=provider_id,
                 name=name,
                 default_base_url=default_url,
-                is_builtin=(
-                    raw_provider.get("isBuiltin", base.is_builtin if base else False)
-                    if isinstance(
-                        raw_provider.get(
-                            "isBuiltin", base.is_builtin if base else False
-                        ),
-                        bool,
-                    )
-                    else (base.is_builtin if base else False)
-                ),
-                icon=(
-                    raw_provider.get("icon")
-                    if isinstance(raw_provider.get("icon"), str)
-                    else (base.icon if base else "auto_awesome")
-                ),
+                is_builtin=builtin if isinstance(builtin, bool) else base is not None,
+                icon=icon
+                if isinstance(icon, str)
+                else (base.icon if base else "auto_awesome"),
                 models=models,
             )
-            parsed_by_id[provider_id] = provider
-            if provider_id not in default_by_id:
-                custom_order.append(provider_id)
     elif raw_providers is not None:
         logger.warning("忽略类型错误的服务商列表")
 
@@ -409,7 +300,7 @@ def dict_to_settings(data: Dict[str, Any]) -> Settings:
         parsed_by_id.get(provider.id, provider)
         for provider in defaults.providers.providers
     ]
-    providers.extend(parsed_by_id[provider_id] for provider_id in custom_order)
+    providers.extend(p for key, p in parsed_by_id.items() if key not in default_by_id)
     model_ids = {model.id for provider in providers for model in provider.models}
     selected_model_id = providers_data.get(
         "selectedModelId", providers_data.get("selected_model_id", "")
@@ -420,7 +311,7 @@ def dict_to_settings(data: Dict[str, Any]) -> Settings:
 
     term_settings = build_section(
         TermExtractionSettings,
-        data.get("termExtraction"),
+        data.get("termExtraction", data.get("term_extraction")),
         defaults.term_extraction,
         "termExtraction",
     )

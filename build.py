@@ -62,7 +62,7 @@ def build_with_pyinstaller():
     print("Building with PyInstaller...")
 
     # 获取项目根目录
-    project_root = Path(__file__).parent.absolute()
+    project_root = Path(__file__).resolve().parent
     platform_name, arch = get_platform_info()
 
     print(f"Platform: {platform_name}, Architecture: {arch}")
@@ -87,8 +87,14 @@ def build_with_pyinstaller():
         "--name=BabelDOC",
         "--windowed",
         f"--icon={icon_file}",
-        f"--add-data={project_root / 'resources'}{data_sep}resources",
-        f"--add-data={project_root / 'src'}{data_sep}src",  # 包含 src 目录（含样式文件）
+        f"--paths={project_root}",
+        f"--distpath={project_root / 'dist'}",
+        f"--workpath={project_root / 'build' / 'pyinstaller'}",
+        f"--specpath={project_root / 'build'}",
+        # PyInstaller discovers Python modules. Only copy runtime assets as data.
+        f"--add-data={project_root / 'resources/icons/icon.png'}{data_sep}resources/icons",
+        f"--add-data={project_root / 'resources/icons/*.svg'}{data_sep}resources/icons",
+        f"--add-data={project_root / 'src/ui/styles/*.qss'}{data_sep}src/ui/styles",
         f"--additional-hooks-dir={project_root / 'hooks'}",  # 自定义 hooks 目录
         f"--runtime-hook={project_root / 'hooks' / 'pyi_rth_tiktoken.py'}",  # tiktoken 运行时 hook
         "--hidden-import=babeldoc",
@@ -98,7 +104,6 @@ def build_with_pyinstaller():
         # OpenCV - 使用 PyInstaller hooks contrib 提供的官方 hook
         "--hidden-import=cv2",
         "--collect-all=babeldoc",
-        "--collect-data=babeldoc",
         # ONNX Runtime - 必需的依赖
         "--hidden-import=onnxruntime",
         "--collect-data=onnxruntime",
@@ -135,7 +140,8 @@ def build_with_pyinstaller():
         remove_macos_collected_directory(project_root)
         print(f"Output: {project_root / 'dist' / 'BabelDOC.app'}")
     else:
-        print(f"Output: {project_root / 'dist' / 'BabelDOC'}")
+        executable = "BabelDOC.exe" if platform_name == "windows" else "BabelDOC"
+        print(f"Output: {project_root / 'dist' / executable}")
 
 
 def build_with_nuitka():
@@ -143,7 +149,7 @@ def build_with_nuitka():
     print("Building with Nuitka...")
 
     # 获取项目根目录
-    project_root = Path(__file__).parent.absolute()
+    project_root = Path(__file__).resolve().parent
 
     platform_name, _ = get_platform_info()
 
@@ -156,8 +162,9 @@ def build_with_nuitka():
         "--onefile",
         "--enable-plugin=pyside6",
         "--include-package=babeldoc",
-        f"--include-data-dir={project_root / 'resources'}=resources",
-        f"--include-data-dir={project_root / 'src' / 'ui' / 'styles'}=src/ui/styles",
+        f"--include-data-files={project_root / 'resources/icons/icon.png'}=resources/icons/icon.png",
+        f"--include-data-files={project_root / 'resources/icons/*.svg'}=resources/icons/",
+        f"--include-data-files={project_root / 'src/ui/styles/*.qss'}=src/ui/styles/",
         f"--output-dir={project_root / 'dist'}",
         "--remove-output",
         str(project_root / "src" / "main.py"),

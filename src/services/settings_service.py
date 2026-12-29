@@ -2,6 +2,8 @@
 设置服务
 """
 
+from copy import deepcopy
+from dataclasses import replace
 from threading import Lock
 from typing import Optional, List, Dict, Any
 from src.models.settings import Settings, Provider, ModelConfig, create_default_settings
@@ -38,9 +40,17 @@ class SettingsService:
 
     def reset_to_default(self) -> Settings:
         """重置为默认设置"""
-        self._settings = create_default_settings()
-        self.save(self._settings)
-        return self._settings
+        settings = create_default_settings()
+        self.save(settings)
+        return settings
+
+    def _editable_settings(self) -> Settings:
+        """Keep the committed snapshot intact until persistence succeeds.
+
+        In-memory dialogs already own a draft and keep references to its providers.
+        """
+        settings = self.get_settings()
+        return deepcopy(settings) if self._persist else settings
 
     def get_settings(self) -> Settings:
         """获取当前设置"""
@@ -62,7 +72,7 @@ class SettingsService:
 
     def add_provider(self, provider: Provider) -> bool:
         """添加服务商"""
-        settings = self.get_settings()
+        settings = self._editable_settings()
         if any(p.id == provider.id for p in settings.providers.providers):
             return False
         settings.providers.providers.append(provider)
@@ -71,7 +81,7 @@ class SettingsService:
 
     def update_provider(self, provider_id: str, provider: Provider) -> bool:
         """更新服务商"""
-        settings = self.get_settings()
+        settings = self._editable_settings()
         for i, p in enumerate(settings.providers.providers):
             if p.id == provider_id:
                 settings.providers.providers[i] = provider
@@ -81,7 +91,7 @@ class SettingsService:
 
     def remove_provider(self, provider_id: str) -> bool:
         """删除服务商"""
-        settings = self.get_settings()
+        settings = self._editable_settings()
         for i, p in enumerate(settings.providers.providers):
             if p.id == provider_id:
                 if p.is_builtin:
@@ -91,20 +101,15 @@ class SettingsService:
                 return True
         return False
 
-    def _find_model(
-        self, provider_id: str, model_id: str
-    ) -> tuple[Optional[Provider], Optional[ModelConfig]]:
-        """查找模型"""
-        for provider in self.get_settings().providers.providers:
-            if provider.id == provider_id:
-                for model in provider.models:
-                    if model.id == model_id:
-                        return provider, model
-        return None, None
-
     def add_model(self, provider_id: str, model: ModelConfig) -> bool:
         """添加模型"""
-        settings = self.get_settings()
+        settings = self._editable_settings()
+        if not model.id or any(
+            other.id == model.id
+            for p in settings.providers.providers
+            for other in p.models
+        ):
+            return False
         for provider in settings.providers.providers:
             if provider.id == provider_id:
                 provider.models.append(model)
@@ -114,11 +119,11 @@ class SettingsService:
 
     def update_model(self, provider_id: str, model_id: str, model: ModelConfig) -> bool:
         """更新模型"""
-        settings = self.get_settings()
+        settings = self._editable_settings()
         for provider in settings.providers.providers:
             if provider.id == provider_id:
                 for i, m in enumerate(provider.models):
-                    if m.id == model_id:
+                    if m.id == model_id and model.id == model_id:
                         provider.models[i] = model
                         self.save(settings)
                         return True
@@ -126,12 +131,14 @@ class SettingsService:
 
     def remove_model(self, provider_id: str, model_id: str) -> bool:
         """删除模型"""
-        settings = self.get_settings()
+        settings = self._editable_settings()
         for provider in settings.providers.providers:
             if provider.id == provider_id:
                 for i, m in enumerate(provider.models):
                     if m.id == model_id:
                         provider.models.pop(i)
+                        if settings.providers.selected_model_id == model_id:
+                            settings.providers.selected_model_id = ""
                         self.save(settings)
                         return True
         return False
@@ -149,7 +156,7 @@ class SettingsService:
 
     def select_model(self, model_id: str) -> bool:
         """选中模型"""
-        settings = self.get_settings()
+        settings = self._editable_settings()
         for provider in settings.providers.providers:
             for model in provider.models:
                 if model.id == model_id:
@@ -170,15 +177,12 @@ class SettingsService:
 
     def _update_setting(self, section: str, **kwargs) -> bool:
         """通用设置更新方法"""
-        settings = self.get_settings()
+        settings = self._editable_settings()
         target = getattr(settings, section, None)
-        if not target:
+        if target is None or not kwargs.keys() <= target.__dataclass_fields__.keys():
             return False
-
-        for key, value in kwargs.items():
-            if hasattr(target, key):
-                setattr(target, key, value)
-
+        # replace() re-runs the same invariants used when loading from disk.
+        setattr(settings, section, replace(target, **kwargs))
         self.save(settings)
         return True
 

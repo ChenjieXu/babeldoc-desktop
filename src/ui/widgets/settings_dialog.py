@@ -18,12 +18,12 @@ from PySide6.QtWidgets import (
 
 from src.services.settings_service import SettingsService
 from src.stores.settings_store import SettingsStore, get_settings_store
+from src.ui.styles import apply_theme, icon
 from src.ui.widgets.tabs.expert_tab import ExpertTab
 from src.ui.widgets.tabs.pdf_output_tab import PDFOutputTab
 from src.ui.widgets.tabs.processing_tab import ProcessingTab
 from src.ui.widgets.tabs.provider_tab import ProviderTab
 from src.ui.widgets.tabs.translation_tab import TranslationTab
-from src.utils.file_utils import get_resource_path
 
 
 class SettingsDialog(QDialog):
@@ -48,7 +48,7 @@ class SettingsDialog(QDialog):
             )
         )
         self.setup_ui()
-        self._load_style()
+        apply_theme(self)
 
     def setup_ui(self) -> None:
         self.setObjectName("settings_dialog")
@@ -76,7 +76,7 @@ class SettingsDialog(QDialog):
         nav_title = QLabel("设置")
         nav_title.setObjectName("settings_nav_title")
         nav_layout.addWidget(nav_title)
-        nav_copy = QLabel("配置默认行为与异常文档的恢复选项。")
+        nav_copy = QLabel("选择服务商，调整翻译与输出默认值。")
         nav_copy.setObjectName("settings_nav_copy")
         nav_copy.setWordWrap(True)
         nav_layout.addWidget(nav_copy)
@@ -84,11 +84,13 @@ class SettingsDialog(QDialog):
         self.navigation_list = QListWidget()
         self.navigation_list.setObjectName("settings_nav_list")
         self.navigation_list.setSpacing(4)
-        for title, _subtitle in self.PAGE_META:
-            self.navigation_list.addItem(QListWidgetItem(title))
+        for glyph, (title, _subtitle) in zip(
+            ("settings", "book", "files", "eye", "sliders"), self.PAGE_META
+        ):
+            self.navigation_list.addItem(QListWidgetItem(icon(glyph), "  " + title))
         nav_layout.addWidget(self.navigation_list, 1)
 
-        local_note = QLabel("所有设置保存在本机配置文件中")
+        local_note = QLabel("设置保存在此设备上")
         local_note.setObjectName("settings_local_note")
         local_note.setWordWrap(True)
         nav_layout.addWidget(local_note)
@@ -166,11 +168,6 @@ class SettingsDialog(QDialog):
         self.page_title.setText(title)
         self.page_subtitle.setText(subtitle)
 
-    def _load_style(self) -> None:
-        style_path = get_resource_path("src/ui/styles/modern.qss")
-        if style_path.exists():
-            self.setStyleSheet(style_path.read_text(encoding="utf-8"))
-
     def showEvent(self, event) -> None:
         super().showEvent(event)
         self.load_settings()
@@ -210,6 +207,7 @@ class SettingsDialog(QDialog):
         self.expert_tab.load_settings()
 
     def save_settings(self) -> None:
+        self.provider_tab.save_settings()
         self.translation_tab.save_settings()
         self.pdf_tab.save_settings()
         self.processing_tab.save_settings()

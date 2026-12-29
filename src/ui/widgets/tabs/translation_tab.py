@@ -15,20 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-
-LANGUAGE_LABELS = [
-    ("中文 (zh)", "zh"),
-    ("English (en)", "en"),
-    ("日本語 (ja)", "ja"),
-    ("한국어 (ko)", "ko"),
-    ("Français (fr)", "fr"),
-    ("Deutsch (de)", "de"),
-    ("Español (es)", "es"),
-    ("Português (pt)", "pt"),
-    ("Русский (ru)", "ru"),
-    ("العربية (ar)", "ar"),
-    ("Italiano (it)", "it"),
-]
+from src.utils.constants import LANGUAGE_ITEMS
 
 
 class TranslationTab(QWidget):
@@ -48,8 +35,8 @@ class TranslationTab(QWidget):
         scroll = QScrollArea()
         scroll.setObjectName("settings_page_scroll")
         scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
         content = QWidget()
         content.setObjectName("settings_page_content")
@@ -120,8 +107,8 @@ class TranslationTab(QWidget):
         self.custom_term_base_url.setPlaceholderText("https://.../v1")
         custom_form.addRow("Base URL", self.custom_term_base_url)
         self.custom_term_api_key = QLineEdit()
-        self.custom_term_api_key.setEchoMode(QLineEdit.Password)
-        self.custom_term_api_key.setPlaceholderText("API Key")
+        self.custom_term_api_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.custom_term_api_key.setPlaceholderText("独立密钥或 env:TERM_API_KEY")
         custom_form.addRow("API Key", self.custom_term_api_key)
         term_form.addRow(self.custom_term_frame)
         layout.addWidget(self.term_settings_frame)
@@ -157,7 +144,7 @@ class TranslationTab(QWidget):
     @staticmethod
     def _language_combo() -> QComboBox:
         combo = QComboBox()
-        for label, code in LANGUAGE_LABELS:
+        for label, code in LANGUAGE_ITEMS:
             combo.addItem(label, code)
         return combo
 

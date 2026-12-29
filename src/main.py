@@ -15,7 +15,8 @@ if __name__ == "__main__":
 import logging
 import os
 from pathlib import Path
-from datetime import datetime
+from logging.handlers import RotatingFileHandler
+from traceback import walk_tb
 
 # 增加 Python 递归深度限制，避免深度递归导致的错误
 # OpenCV 和其他图像处理库可能需要更深的递归深度
@@ -33,15 +34,13 @@ def _fix_opencv_recursion():
 
     # 预先导入 cv2，确保在主线程中完成初始化
     try:
-        import cv2
-
-        logging.debug(f"OpenCV 预加载成功: {cv2.__version__}")
+        import cv2  # noqa: F401
     except ImportError as e:
         if "recursion" in str(e).lower():
             # 如果是递归错误，尝试清除标志后重新导入
             if hasattr(sys, "OpenCV_LOADER"):
                 delattr(sys, "OpenCV_LOADER")
-            import cv2
+            import cv2  # noqa: F401
         else:
             raise
 
@@ -61,26 +60,60 @@ from src.utils.file_utils import get_resource_path  # noqa: E402
 from src.version import __version__  # noqa: E402
 
 
-def setup_logging():
-    """设置日志记录"""
-    # 日志文件路径（用户目录）
-    log_dir = Path.home() / ".babeldoc-desktop" / "logs"
-    log_dir.mkdir(parents=True, exist_ok=True)
+class _PrivateLog(RotatingFileHandler):
+    """Apply the same POSIX mode to the initial log and every rollover."""
 
-    log_file = log_dir / f"babeldoc_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+    def _open(self):
+        stream = super()._open()
+        if os.name == "posix":
+            try:
+                os.fchmod(stream.fileno(), 0o600)
+            except OSError:
+                stream.close()
+                raise
+        return stream
 
-    # 配置日志
-    logging.basicConfig(
-        level=logging.DEBUG,
-        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-        handlers=[
-            logging.FileHandler(log_file, encoding="utf-8"),
-            logging.StreamHandler(sys.stdout),
-        ],
-    )
 
-    logger = logging.getLogger(__name__)
-    logger.info(f"日志文件: {log_file}")
+class _DiagnosticFormatter(logging.Formatter):
+    def formatException(self, ei):
+        # Avoid exception text, source lines, absolute paths and local variables.
+        if ei[0] is None:
+            return "Exception"
+        locations = [
+            f"{Path(frame.f_code.co_filename).name}:{line} {frame.f_code.co_name}"
+            for frame, line in walk_tb(ei[2])
+        ]
+        return " ← ".join([ei[0].__name__, *reversed(locations[-8:])])
+
+
+def setup_logging() -> logging.Logger:
+    """Keep only application lifecycle records, never third-party request logs."""
+    logger = logging.getLogger("babeldoc_desktop")
+    logger.propagate = False
+    logger.setLevel(logging.INFO)
+    if logger.handlers:
+        return logger
+
+    handler: logging.Handler
+    try:
+        directory = Path.home() / ".babeldoc-desktop" / "logs"
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if os.name == "posix":
+            directory.chmod(0o700)
+        handler = _PrivateLog(
+            directory / "babeldoc.log",
+            maxBytes=1024 * 1024,
+            backupCount=3,
+            encoding="utf-8",
+        )
+    except OSError:
+        # Frozen GUI builds may have neither writable storage nor stderr.
+        handler = (
+            logging.StreamHandler(sys.stderr) if sys.stderr else logging.NullHandler()
+        )
+
+    handler.setFormatter(_DiagnosticFormatter("%(asctime)s %(levelname)s %(message)s"))
+    logger.addHandler(handler)
     return logger
 
 
@@ -90,7 +123,7 @@ def exception_hook(exc_type, exc_value, exc_traceback):
         sys.__excepthook__(exc_type, exc_value, exc_traceback)
         return
 
-    logger = logging.getLogger(__name__)
+    logger = logging.getLogger("babeldoc_desktop")
     logger.error("未捕获的异常:", exc_info=(exc_type, exc_value, exc_traceback))
 
     # 尝试显示错误对话框
@@ -98,7 +131,7 @@ def exception_hook(exc_type, exc_value, exc_traceback):
         QMessageBox.critical(
             None,
             "程序错误",
-            f"程序遇到错误:\n\n{str(exc_value)}\n\n详细信息已保存到日志文件。",
+            f"程序遇到 {exc_type.__name__}，请检查设置或重新启动应用。",
         )
     except Exception:
         pass
@@ -113,7 +146,7 @@ def main():
 
     # 设置日志
     logger = setup_logging()
-    logger.info("启动 BabelDOC Desktop")
+    logger.info("启动 BabelDOC Desktop %s", __version__)
 
     # 设置全局异常处理器
     sys.excepthook = exception_hook
@@ -128,9 +161,7 @@ def main():
         app.setApplicationName("BabelDOC Desktop")
         app.setOrganizationName("BabelDOC")
         app.setApplicationVersion(__version__)
-        app.setWindowIcon(
-            QIcon(str(get_resource_path("resources/icons/icon.png")))
-        )
+        app.setWindowIcon(QIcon(str(get_resource_path("resources/icons/icon.png"))))
 
         # 创建主应用
         babeldoc_app = BabelDocApp(app)
@@ -174,12 +205,12 @@ def main():
         return app.exec()
 
     except Exception as e:
-        logger.error(f"启动失败: {e}", exc_info=True)
-        if not smoke_test:
+        logger.exception("启动失败")
+        if not (smoke_test or multiprocessing_smoke_test):
             QMessageBox.critical(
                 None,
                 "启动失败",
-                f"程序启动失败:\n\n{str(e)}\n\n请查看日志文件获取详细信息。",
+                f"程序启动失败:\n\n{str(e)}\n\n请检查本地配置和目录权限。",
             )
         return 1
 

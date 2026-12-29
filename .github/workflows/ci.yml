@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master, 'release/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }} · Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-15, windows-latest]
+        python: ['3.12']
+        include:
+          - os: ubuntu-22.04
+            python: '3.10'
+          - os: ubuntu-22.04
+            python: '3.13'
+    env:
+      PYTHONUTF8: '1'
+      QT_QPA_PLATFORM: offscreen
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+        with:
+          version: '0.11.16'
+          enable-cache: true
+          cache-suffix: ci-${{ matrix.os }}-${{ matrix.python }}
+      - name: Install Linux runtime libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0
+      - name: Sync locked dependencies
+        run: uv sync --locked --extra dev --no-install-project
+      - name: Check sources
+        run: |
+          uv run --no-sync ruff check .
+          uv run --no-sync python -m compileall -q src tests scripts hooks
+      # The metadata tests use tomllib from Python 3.11. Exercise the installed
+      # app and child-process startup on 3.10, too.
+      - name: Run offline regression suite
+        if: matrix.python != '3.10'
+        run: uv run --no-sync python -m unittest discover -s tests -v
+      - name: Verify wheel outside the checkout
+        shell: bash
+        run: |
+          uv build --wheel --out-dir wheelhouse --clear
+          uv pip install --no-deps wheelhouse/*.whl
+          uv pip check
+          uv run --no-sync python -I scripts/verify_wheel.py
+      - name: Validate documentation
+        if: runner.os == 'Linux' && matrix.python == '3.12'
+        run: uv run --isolated --no-project --with-requirements docs/requirements.txt mkdocs build --strict

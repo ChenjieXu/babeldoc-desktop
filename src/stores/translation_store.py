@@ -9,9 +9,11 @@ from typing import Optional, List
 from src.models.translation import (
     UploadedFile,
     ResultFile,
+    ResultFileType,
     TranslationConfig,
 )
 from pathlib import Path
+from src.services.translation_request_factory import validate_batch_destinations
 from src.services.translation_service import get_translation_service
 
 # 日志最大条数
@@ -28,7 +30,7 @@ class _WorkerOutcome(Enum):
 
 def result_files_from_payload(result: dict) -> list[ResultFile]:
     """Convert every distinct BabelDOC output path into a UI-neutral model."""
-    result_fields = (
+    result_fields: tuple[tuple[str, ResultFileType], ...] = (
         ("monoPdfPath", "单语 PDF"),
         ("dualPdfPath", "双语 PDF"),
         ("noWatermarkMonoPdfPath", "无水印单语 PDF"),
@@ -177,8 +179,13 @@ class TranslationStore(QObject):
 
     def add_uploaded_file(self, file: UploadedFile) -> None:
         """添加上传的文件"""
-        self._uploaded_files.append(file)
-        self.uploaded_files_changed.emit()
+        self.add_uploaded_files([file])
+
+    def add_uploaded_files(self, files: list[UploadedFile]) -> None:
+        """批量加入队列，仅刷新一次列表和任务状态。"""
+        if files:
+            self._uploaded_files.extend(files)
+            self.uploaded_files_changed.emit()
 
     def remove_uploaded_file(self, file_id: str) -> None:
         """移除上传的文件"""
@@ -188,6 +195,14 @@ class TranslationStore(QObject):
     def clear_uploaded_files(self) -> None:
         """清空上传的文件"""
         self._uploaded_files.clear()
+        self.uploaded_files_changed.emit()
+
+    def _remove_completed_upload(self, input_file: str) -> None:
+        """成功完成后从待翻译队列移除对应源文件。"""
+        remaining = [file for file in self._uploaded_files if file.path != input_file]
+        if len(remaining) == len(self._uploaded_files):
+            return
+        self._uploaded_files = remaining
         self.uploaded_files_changed.emit()
 
     def add_result_file(self, file: ResultFile) -> None:
@@ -220,6 +235,8 @@ class TranslationStore(QObject):
         if not requests:
             raise ValueError("翻译请求不能为空")
 
+        validate_batch_destinations(requests)
+        self.clear_logs()
         self._requests = list(requests)
         self._current_request_index = 0
         self._worker_outcome = _WorkerOutcome.IDLE
@@ -233,6 +250,8 @@ class TranslationStore(QObject):
         request = self._requests[self._current_request_index]
         self._worker_outcome = _WorkerOutcome.ACTIVE
         self._terminal_result = None
+        self.set_stage_current(0)
+        self.set_stage_total(0)
         self.set_stage(
             f"翻译文件 {self._current_request_index + 1}/"
             f"{len(self._requests)}: {Path(request.input_file).name}"
@@ -240,79 +259,114 @@ class TranslationStore(QObject):
         try:
             self._translation_service.start_translation(request)
         except Exception as exc:
-            self._worker_outcome = _WorkerOutcome.IDLE
-            self.set_is_running(False)
-            self._requests = []
             self.set_error(f"翻译启动失败: {exc}")
-            self.batch_stopped.emit()
+            self._stop_batch(_WorkerOutcome.FAILED)
 
     def cancel_batch(self) -> None:
-        if not self.is_running or self._worker_outcome is _WorkerOutcome.CANCELLING:
+        if self._worker_outcome not in (
+            _WorkerOutcome.ACTIVE,
+            _WorkerOutcome.SUCCEEDED,
+        ):
             return
+        # A finish event may arrive before QThread.finished. Keep the confirmed
+        # result, then stop the batch before launching another document.
         self._worker_outcome = _WorkerOutcome.CANCELLING
-        self._terminal_result = None
         self.set_stage("正在取消...")
         self._translation_service.cancel_translation()
 
     def _on_progress_update(
         self, stage: str, progress: int, current: int, total: int
     ) -> None:
-        self.set_progress(progress)
+        if self._worker_outcome is not _WorkerOutcome.ACTIVE:
+            return
+        count = len(self._requests)
+        # Each document has equal weight. The final 1% awaits a confirmed output.
+        completed = self._current_request_index * 100
+        percent = (completed + min(100, max(0, progress))) // count
+        self.set_progress(max(self.progress, min(99, percent)))
+        if count > 1:
+            stage = f"{self._current_request_index + 1}/{count} · {stage}"
         self.set_stage(stage)
         self.set_stage_current(current)
         self.set_stage_total(total)
 
     def _on_service_error(self, error: str) -> None:
-        if self._worker_outcome in (
-            _WorkerOutcome.IDLE,
-            _WorkerOutcome.CANCELLING,
+        if self._worker_outcome not in (
+            _WorkerOutcome.ACTIVE,
+            _WorkerOutcome.SUCCEEDED,
         ):
             return
         self._worker_outcome = _WorkerOutcome.FAILED
         self._terminal_result = None
-        self.set_error(error)
+        self.set_error(error or "未知翻译错误")
 
     def _on_translation_finished(self, result: dict) -> None:
-        if self._worker_outcome in (
-            _WorkerOutcome.IDLE,
-            _WorkerOutcome.CANCELLING,
-            _WorkerOutcome.FAILED,
-        ):
-            return
-        self._worker_outcome = _WorkerOutcome.SUCCEEDED
-        self._terminal_result = result
+        if self._worker_outcome is _WorkerOutcome.ACTIVE:
+            self._worker_outcome = _WorkerOutcome.SUCCEEDED
+            self._terminal_result = result
 
     def _on_worker_finished(self) -> None:
         outcome = self._worker_outcome
-        result = self._terminal_result
-        self._worker_outcome = _WorkerOutcome.IDLE
-        self._terminal_result = None
-
-        if outcome is _WorkerOutcome.CANCELLING:
-            self.set_is_running(False)
-            self.set_stage("已取消")
-            self.cancellation_finished.emit()
-            self.batch_stopped.emit()
-        elif outcome is _WorkerOutcome.FAILED:
-            self.set_is_running(False)
-            self.batch_stopped.emit()
-        elif outcome is _WorkerOutcome.SUCCEEDED:
-            for result_file in result_files_from_payload(result or {}):
-                self.add_result_file(result_file)
+        if outcome is _WorkerOutcome.IDLE:
+            return
+        if outcome is _WorkerOutcome.ACTIVE:
+            self.set_error("翻译进程异常结束，未返回完成或错误事件")
+            outcome = _WorkerOutcome.FAILED
+        elif self._terminal_result is not None:
+            completed = self._requests[self._current_request_index]
+            files = result_files_from_payload(self._terminal_result)
+            pdf_count = sum(item.file_type.endswith("PDF") for item in files)
+            if not pdf_count:
+                self.set_error("翻译未返回 PDF 文件，请检查输出设置后重试")
+                self._stop_batch(_WorkerOutcome.FAILED)
+                return
+            for item in files:
+                self.add_result_file(item)
+            # BabelDOC can silently alias a failed watermark variant to the
+            # unmarked file. Preserve usable paths without completing the job.
+            if completed.watermark_mode == "both" and pdf_count < 2 * (
+                completed.output_mono + completed.output_dual
+            ):
+                self.set_error(
+                    "带水印和无水印版本未全部生成，已保留现有结果，请检查后重试"
+                )
+                self._stop_batch(_WorkerOutcome.FAILED)
+                return
+            self._remove_completed_upload(completed.input_file)
             self._current_request_index += 1
             if self._current_request_index < len(self._requests):
-                self._start_current_request()
-                return
-            total = len(self._requests)
+                self.set_progress(
+                    100 * self._current_request_index // len(self._requests)
+                )
+                if self._worker_outcome is _WorkerOutcome.SUCCEEDED:
+                    self._start_current_request()
+                    return
+                outcome = _WorkerOutcome.CANCELLING
+            else:
+                outcome = _WorkerOutcome.SUCCEEDED
+
+        self._stop_batch(outcome)
+
+    def _stop_batch(self, outcome: _WorkerOutcome) -> None:
+        """Release requests (including credentials) before notifying observers."""
+        count = len(self._requests)
+        self._requests = []
+        self._current_request_index = 0
+        self._worker_outcome = _WorkerOutcome.IDLE
+        self._terminal_result = None
+        if outcome is _WorkerOutcome.CANCELLING:
+            self.set_stage("已取消")
+        elif outcome is _WorkerOutcome.SUCCEEDED:
             self.set_progress(100)
             self.set_stage("全部完成")
-            self.set_is_running(False)
-            self.batch_finished.emit(total)
-            self.batch_stopped.emit()
-        elif outcome is _WorkerOutcome.ACTIVE:
-            self.set_error("翻译进程异常结束，未返回完成或错误事件")
-            self.set_is_running(False)
-            self.batch_stopped.emit()
+        else:
+            self.set_stage("翻译失败")
+        self.set_is_running(False)
+        if outcome is _WorkerOutcome.CANCELLING:
+            self.cancellation_finished.emit()
+        elif outcome is _WorkerOutcome.SUCCEEDED:
+            self.batch_finished.emit(count)
+        self.batch_stopped.emit()
 
     def reset(self) -> None:
         """重置状态"""

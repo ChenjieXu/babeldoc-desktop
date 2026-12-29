@@ -1,19 +1,23 @@
-"""
-结果显示组件
-"""
+"""Outputs produced by the current desktop session."""
 
 from pathlib import Path
+
 from PySide6.QtWidgets import (
-    QWidget,
-    QVBoxLayout,
+    QFrame,
     QHBoxLayout,
     QLabel,
-    QPushButton,
-    QFrame,
+    QLineEdit,
     QMessageBox,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
 )
+
+from src.models.translation import ResultFile
 from src.stores.translation_store import get_translation_store
-from src.utils.file_utils import open_file_location
+from src.ui.styles import icon
+from src.ui.widgets.file_name import FileNameLabel
+from src.utils.file_utils import open_file, open_file_location
 
 
 class ResultsDisplay(QWidget):
@@ -22,144 +26,125 @@ class ResultsDisplay(QWidget):
     def __init__(self):
         super().__init__()
         self.translation_store = get_translation_store()
+        self._active: bool | None = None
         self.setup_ui()
-        self.setup_connections()
-        self.update_visibility()
+        self.translation_store.result_files_changed.connect(self._sync_results)
+        self._sync_results()
 
     def setup_ui(self):
-        """设置 UI"""
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-
-        # 结果卡片
         self.results_card = QFrame()
         self.results_card.setObjectName("card_results")
+        layout.addWidget(self.results_card)
 
         card_layout = QVBoxLayout(self.results_card)
-        card_layout.setContentsMargins(20, 20, 20, 20)
-        card_layout.setSpacing(16)
-
-        # 标题栏
+        card_layout.setContentsMargins(20, 16, 20, 18)
+        card_layout.setSpacing(12)
         header_layout = QHBoxLayout()
-        header_layout.setSpacing(12)
-
         title_label = QLabel("翻译结果")
         title_label.setObjectName("card_title")
         header_layout.addWidget(title_label)
-
-        self.count_label = QLabel("0 个文件")
+        self.count_label = QLabel()
         self.count_label.setObjectName("count_chip")
         header_layout.addWidget(self.count_label)
-
         header_layout.addStretch()
-
+        self.add_button = QPushButton(icon("plus"), " 添加文档")
+        self.add_button.setObjectName("link_button")
+        header_layout.addWidget(self.add_button)
         card_layout.addLayout(header_layout)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("按文件名、路径或类型搜索本次会话的结果")
+        self.search.setAccessibleName("搜索翻译结果")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self._filter)
+        card_layout.addWidget(self.search)
+        self.empty = QLabel()
+        self.empty.setObjectName("hint")
+        self.empty.setMinimumHeight(90)
+        card_layout.addWidget(self.empty)
 
-        # 结果列表
         self.results_list = QFrame()
-        results_list_layout = QVBoxLayout(self.results_list)
-        results_list_layout.setContentsMargins(0, 0, 0, 0)
-        results_list_layout.setSpacing(12)
-
+        self.rows = QVBoxLayout(self.results_list)
+        self.rows.setContentsMargins(0, 0, 0, 0)
+        self.rows.setSpacing(8)
         card_layout.addWidget(self.results_list)
 
-        layout.addWidget(self.results_card)
-
-    def setup_connections(self):
-        """设置信号连接"""
-        self.translation_store.result_files_changed.connect(self._sync_results)
-
-    def update_visibility(self):
-        """更新可见性"""
-        has_results = len(self.translation_store.result_files) > 0
-        self.setVisible(has_results)
-
     def _sync_results(self):
-        """Rebuild the view from the store so clear/reset cannot leave stale rows."""
-        layout = self.results_list.layout()
-        for index in reversed(range(layout.count())):
-            item = layout.takeAt(index)
-            if item.widget():
-                item.widget().deleteLater()
+        """Store appends or clears; preserve keyboard focus on existing rows."""
+        files = self.translation_store.result_files
+        while self.rows.count() > len(files):
+            widget = self.rows.takeAt(self.rows.count() - 1).widget()
+            if widget is not None:
+                widget.hide()
+                widget.deleteLater()
+        for file in files[self.rows.count() :]:
+            self.rows.insertWidget(0, self._create_result_item(file))
+        self._filter()
+        self.setVisible(bool(files) if self._active is None else self._active)
 
-        for result in self.translation_store.result_files:
-            self.add_result_file(
-                {
-                    "name": result.name,
-                    "path": result.path,
-                    "file_type": result.file_type,
-                }
-            )
+    def set_active(self, active: bool) -> None:
+        self._active = active
+        self.setVisible(active)
 
-        self.count_label.setText(f"{len(self.translation_store.result_files)} 个文件")
-        self.update_visibility()
-
-    def add_result_file(self, file: dict):
-        """添加结果文件"""
-        result_item = self._create_result_item(file)
-        self.results_list.layout().addWidget(result_item)
-
-        # 更新计数
-        count = len(self.translation_store.result_files)
-        self.count_label.setText(f"{count} 个文件")
-
-        self.update_visibility()
-
-    def _create_result_item(self, file: dict) -> QFrame:
-        """创建结果项"""
-        result_item = QFrame()
-        result_item.setObjectName("result_item")
-
-        layout = QHBoxLayout(result_item)
-        layout.setContentsMargins(16, 12, 16, 12)
-        layout.setSpacing(12)
-
-        # 文件图标
-        icon_label = QLabel(
-            "[CSV]" if file.get("file_type") == "术语表 CSV" else "[PDF]"
+    def _filter(self) -> None:
+        query = self.search.text().strip().casefold()
+        total = self.rows.count()
+        count = total
+        if query or self.search.property("filtered"):
+            count = 0
+            for i in range(total):
+                row = self.rows.itemAt(i).widget()
+                if row is not None:
+                    match = query in row.property("keywords")
+                    row.setVisible(match)
+                    count += int(match)
+        self.search.setProperty("filtered", bool(query))
+        self.count_label.setText(
+            f"{count} / {total} 个文件" if query else f"{total} 个文件"
         )
-        icon_label.setObjectName("result_icon")
-        layout.addWidget(icon_label)
+        self.empty.setVisible(not count)
+        self.empty.setText(
+            "未找到匹配的结果"
+            if total
+            else "暂无结果。完成翻译后，生成的文件会出现在这里。"
+        )
 
-        # 文件信息
-        info_layout = QVBoxLayout()
-        info_layout.setSpacing(4)
+    def _create_result_item(self, file: ResultFile) -> QFrame:
+        row = QFrame()
+        row.setObjectName("result_item")
+        row.setProperty(
+            "keywords", f"{file.name} {file.path} {file.file_type}".casefold()
+        )
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(8)
+        info = QVBoxLayout()
+        info.setSpacing(3)
+        info.addWidget(FileNameLabel(file))
+        kind = QLabel(file.file_type)
+        kind.setObjectName("result_icon")
+        info.addWidget(kind)
+        layout.addLayout(info, 1)
 
-        name_label = QLabel(file.get("name", ""))
-        name_label.setObjectName("result_name")
-        info_layout.addWidget(name_label)
+        for title, reveal in (("打开", False), ("打开位置", True)):
+            button = QPushButton(title)
+            button.setObjectName("ghost_button" if reveal else "secondary_button")
+            button.setAccessibleName(f"{title} {file.name}")
+            button.setToolTip(file.path)
+            button.clicked.connect(
+                lambda checked=False, location=reveal: self._open_output(
+                    file.path, location
+                )
+            )
+            layout.addWidget(button)
+        return row
 
-        # 文件类型标签
-        file_type = file.get("file_type", "")
-        type_label = QLabel(file_type)
-        type_label.setObjectName("result_type")
-        info_layout.addWidget(type_label)
-
-        layout.addLayout(info_layout)
-        layout.addStretch()
-
-        # 打开位置按钮
-        open_button = QPushButton("打开位置")
-        open_button.setObjectName("ghost_button")
-        open_button.clicked.connect(lambda: self._open_location(file.get("path", "")))
-        layout.addWidget(open_button)
-
-        return result_item
-
-    def _open_location(self, path: str):
-        """打开文件位置"""
-        if not open_file_location(path):
-            QMessageBox.warning(self, "警告", f"无法打开文件位置: {Path(path).name}")
-
-    def clear_results(self):
-        """清空结果"""
-        layout = self.results_list.layout()
-        for i in reversed(range(layout.count())):
-            item = layout.itemAt(i)
-            if item and item.widget():
-                item.widget().deleteLater()
-                layout.removeItem(item)
-
-        self.count_label.setText("0 个文件")
-        self.update_visibility()
+    def _open_output(self, path: str, reveal: bool):
+        action = open_file_location if reveal else open_file
+        if not action(path):
+            QMessageBox.warning(
+                self,
+                "无法打开位置" if reveal else "无法打开文件",
+                f"请检查文件是否被移动或删除。\n{Path(path).absolute()}",
+            )

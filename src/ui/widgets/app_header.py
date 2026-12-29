@@ -1,78 +1,65 @@
-"""Application header for the desktop workspace."""
+"""Workspace navigation, appearance and application settings."""
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import (
-    QHBoxLayout,
-    QLabel,
-    QPushButton,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
+from src.ui.styles import icon
 from src.utils.file_utils import get_resource_path
 from src.version import __version__
 
 
 class AppHeader(QWidget):
-    """Show product identity, runtime status and the settings entry point."""
-
     settings_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setup_ui()
-
-    def setup_ui(self) -> None:
         self.setObjectName("app_header")
-        self.setFixedHeight(76)
-
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setFixedHeight(64)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(24, 0, 24, 0)
-        layout.setSpacing(14)
-
-        logo_label = QLabel()
-        logo_label.setObjectName("brand_logo")
-        logo_label.setFixedSize(40, 40)
-        logo_label.setAlignment(Qt.AlignCenter)
-        logo = QPixmap(str(get_resource_path("resources/icons/icon.png")))
-        logo_label.setPixmap(
-            logo.scaled(
-                40,
-                40,
-                Qt.KeepAspectRatio,
-                Qt.SmoothTransformation,
-            )
+        layout.setContentsMargins(24, 0, 22, 0)
+        layout.setSpacing(10)
+        logo = QLabel()
+        logo.setObjectName("brand_logo")
+        pixmap = QPixmap(str(get_resource_path("resources/icons/icon.png")))
+        pixmap = pixmap.scaled(
+            68,
+            68,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
         )
-        layout.addWidget(logo_label)
+        pixmap.setDevicePixelRatio(2)
+        logo.setPixmap(pixmap)
+        layout.addWidget(logo)
 
-        identity = QVBoxLayout()
-        identity.setSpacing(1)
-        title_row = QHBoxLayout()
-        title_row.setSpacing(8)
-        title_label = QLabel("BabelDOC")
-        title_label.setObjectName("header_title")
-        title_row.addWidget(title_label)
-        version_label = QLabel(f"v{__version__}")
-        version_label.setObjectName("header_version")
-        title_row.addWidget(version_label)
-        title_row.addStretch()
-        identity.addLayout(title_row)
-
-        subtitle = QLabel("保留版式的智能 PDF 翻译工作台")
-        subtitle.setObjectName("header_subtitle")
-        identity.addWidget(subtitle)
-        layout.addLayout(identity)
+        title = QLabel("BabelDOC")
+        title.setObjectName("header_title")
+        title.setToolTip(f"BabelDOC Desktop  v{__version__}")
+        layout.addWidget(title)
+        layout.addSpacing(26)
+        self.work_button = QPushButton(icon("files"), " 文档翻译")
+        self.results_button = QPushButton(icon("history"), " 翻译结果")
+        for button in (self.work_button, self.results_button):
+            button.setObjectName("nav_button")
+            button.setCheckable(True)
+            button.setAutoExclusive(True)
+            button.setFixedHeight(64)
+            layout.addWidget(button)
+        self.work_button.setChecked(True)
         layout.addStretch()
-
-        status = QLabel("本地工作台")
-        status.setObjectName("runtime_status")
-        status.setFixedHeight(34)
-        layout.addWidget(status, 0, Qt.AlignVCenter)
-
-        self.settings_button = QPushButton("设置")
-        self.settings_button.setObjectName("settings_button")
-        self.settings_button.setFixedHeight(36)
+        self.status = QLabel()
+        self.status.setObjectName("hint")
+        layout.addWidget(self.status)
+        layout.addSpacing(6)
+        self.theme_button = QPushButton()
+        self.theme_button.setObjectName("icon_button")
+        self.theme_button.setFixedSize(34, 34)
+        self.theme_button.setIconSize(QSize(19, 19))
+        layout.addWidget(self.theme_button)
+        self.settings_button = QPushButton(icon("settings"), " 设置")
+        self.settings_button.setObjectName("ghost_button")
+        self.settings_button.setFixedHeight(34)
         self.settings_button.setToolTip("打开设置（⌘/Ctrl + ,）")
         self.settings_button.clicked.connect(self.settings_requested.emit)
-        layout.addWidget(self.settings_button, 0, Qt.AlignVCenter)
+        layout.addWidget(self.settings_button)

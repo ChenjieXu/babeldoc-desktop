@@ -8,9 +8,10 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QApplication, QLabel
 
 from src.models.settings import ModelConfig, Provider, Settings, create_default_settings
-from src.models.translation import UploadedFile
+from src.models.translation import ResultFile, UploadedFile
 from src.services.settings_service import SettingsService
 from src.stores.settings_store import SettingsStore
+from src.ui.main_window import MainWindow
 from src.ui.widgets.app_header import AppHeader
 from src.ui.widgets.app_sidebar import AppSidebar
 from src.ui.widgets.file_uploader import FileUploader
@@ -80,7 +81,8 @@ class SettingsUiRegressionTests(unittest.TestCase):
         header = AppHeader()
         logo = header.findChild(QLabel, "brand_logo")
 
-        self.assertIsNotNone(logo)
+        if logo is None:
+            self.fail("Missing header logo")
         self.assertIsNotNone(logo.pixmap())
         self.assertFalse(logo.pixmap().isNull())
 
@@ -221,8 +223,45 @@ class SettingsUiRegressionTests(unittest.TestCase):
         self.assertEqual(config.glossary_files, "/tmp/task.csv")
         sidebar.close()
 
+    def test_main_window_reveals_completed_results(self):
+        settings = SettingsStore(
+            SettingsService(create_default_settings(), persist=False)
+        )
+        with mock.patch("src.stores.settings_store._settings_store", settings):
+            window = MainWindow(force_exit=mock.Mock())
+        store = window.translation_store
+        store.clear_result_files()
+        window.resize(1000, 680)
+        window.show()
+        self.app.processEvents()
+
+        try:
+            with mock.patch.object(
+                window.workspace_scroll, "ensureWidgetVisible"
+            ) as reveal:
+                store.add_result_file(
+                    ResultFile(
+                        name="sample.zh.dual.pdf",
+                        path="/tmp/sample.zh.dual.pdf",
+                        file_type="双语 PDF",
+                    )
+                )
+                self.app.processEvents()
+
+            reveal.assert_called_once_with(window.results_display, 0, 24)
+            self.assertTrue(window.results_display.isVisible())
+            self.assertEqual(window.results_display.count_label.text(), "1 个文件")
+        finally:
+            store.clear_result_files()
+            window.close()
+            self.app.processEvents()
+
     def test_file_queue_is_hidden_until_files_exist_and_has_visible_remove_action(self):
         class FakeTranslationStore(QObject):
+            result_files_changed = Signal()
+            result_files = []
+            is_running = False
+            is_running_changed = Signal(bool)
             uploaded_files_changed = Signal()
 
             def __init__(self):
@@ -254,7 +293,8 @@ class SettingsUiRegressionTests(unittest.TestCase):
         remove_button = item_widget.findChild(
             type(uploader.browse_button), "file_remove_button"
         )
-        self.assertIsNotNone(remove_button)
+        if remove_button is None:
+            self.fail("Missing queue remove button")
         remove_button.click()
         self.assertFalse(uploader.file_list.isVisible())
         uploader.close()

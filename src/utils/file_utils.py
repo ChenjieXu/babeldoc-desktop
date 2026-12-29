@@ -2,14 +2,13 @@
 文件工具
 """
 
-import os
+import platform
+import subprocess
 import sys
-import logging
 from pathlib import Path
-from typing import List, Dict, Optional, Any
-from PySide6.QtWidgets import QWidget, QFileDialog
+from typing import List, Optional
 
-logger = logging.getLogger(__name__)
+from PySide6.QtWidgets import QFileDialog, QWidget
 
 
 def get_resource_path(relative_path: str) -> Path:
@@ -23,30 +22,15 @@ def get_resource_path(relative_path: str) -> Path:
     Returns:
         资源文件的绝对路径
     """
-    if hasattr(sys, "_MEIPASS"):
+    bundle = getattr(sys, "_MEIPASS", None)
+    if bundle:
         # PyInstaller 打包后的环境
-        base_path = Path(sys._MEIPASS)
+        base_path = Path(bundle)
     else:
         # 开发环境 - 项目根目录
         base_path = Path(__file__).parent.parent.parent
 
     return base_path / relative_path
-
-
-def get_file_info(file_path: str) -> Dict[str, Any]:
-    """获取文件信息"""
-    path = Path(file_path)
-    if not path.exists():
-        raise FileNotFoundError(f"文件不存在: {file_path}")
-    if not path.is_file():
-        raise ValueError(f"路径不是文件: {file_path}")
-    stat = path.stat()
-    return {
-        "name": path.name,
-        "path": str(path.absolute()),
-        "size": stat.st_size,
-        "modified": stat.st_mtime,
-    }
 
 
 def format_file_size(bytes_size: int) -> str:
@@ -67,15 +51,12 @@ def select_files(
     multiple: bool = True,
 ) -> List[str]:
     """选择文件对话框"""
+    caption = "选择 CSV 术语表" if "*.csv" in file_filter else "选择 PDF 文件"
     if multiple:
-        files, _ = QFileDialog.getOpenFileNames(
-            parent_widget, "选择 PDF 文件", "", file_filter
-        )
+        files, _ = QFileDialog.getOpenFileNames(parent_widget, caption, "", file_filter)
         return files
     else:
-        file, _ = QFileDialog.getOpenFileName(
-            parent_widget, "选择 PDF 文件", "", file_filter
-        )
+        file, _ = QFileDialog.getOpenFileName(parent_widget, caption, "", file_filter)
         return [file] if file else []
 
 
@@ -87,97 +68,34 @@ def select_directory(
     return directory if directory else None
 
 
-def save_file(
-    parent_widget: Optional[QWidget] = None,
-    caption: str = "保存文件",
-    file_filter: str = "All Files (*.*)",
-    default_name: str = "",
-) -> Optional[str]:
-    """保存文件对话框"""
-    file_path, _ = QFileDialog.getSaveFileName(
-        parent_widget, caption, default_name, file_filter
-    )
-    return file_path if file_path else None
-
-
 def open_file_location(file_path: str) -> bool:
-    """打开文件所在位置"""
-    import platform
-    import subprocess
+    """Ask the native file manager to reveal the output."""
+    path = Path(file_path).absolute()
+    if not path.is_file():
+        return False
+
+    if platform.system() == "Windows":
+        command = ["explorer", "/select,", str(path)]
+    elif platform.system() == "Darwin":
+        command = ["open", "-R", str(path)]
+    else:
+        return open_file(str(path.parent), directory=True)
+    try:
+        result = subprocess.run(command, check=False, timeout=5)
+        # Explorer can return 1 on hand-off to an existing process.
+        return result.returncode == 0 or (
+            platform.system() == "Windows" and result.returncode == 1
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def open_file(file_path: str, *, directory: bool = False) -> bool:
+    """Delegate to Qt rather than blocking until a desktop viewer exits."""
+    from PySide6.QtCore import QUrl
+    from PySide6.QtGui import QDesktopServices
 
     path = Path(file_path).absolute()
-    if not path.exists():
-        logger.warning(f"文件不存在，无法打开位置: {path}")
+    if not (path.is_dir() if directory else path.is_file()):
         return False
-
-    try:
-        if platform.system() == "Windows":
-            subprocess.run(["explorer", "/select,", str(path)], check=False)
-        elif platform.system() == "Darwin":  # macOS
-            subprocess.run(["open", "-R", str(path)], check=False)
-        else:  # Linux
-            subprocess.run(["xdg-open", str(path.parent)], check=False)
-        return True
-    except (OSError, subprocess.SubprocessError) as e:
-        logger.error(f"打开文件位置失败: {e}")
-        return False
-
-
-def open_file(file_path: str) -> bool:
-    """打开文件"""
-    import platform
-    import subprocess
-
-    path = Path(file_path).absolute()
-    if not path.exists() or not path.is_file():
-        logger.warning(f"文件不存在或不是文件: {path}")
-        return False
-
-    try:
-        if platform.system() == "Windows":
-            os.startfile(str(path))
-        elif platform.system() == "Darwin":  # macOS
-            subprocess.run(["open", str(path)], check=False)
-        else:  # Linux
-            subprocess.run(["xdg-open", str(path)], check=False)
-        return True
-    except (OSError, subprocess.SubprocessError) as e:
-        logger.error(f"打开文件失败: {e}")
-        return False
-
-
-def ensure_directory(directory: str) -> Path:
-    """确保目录存在"""
-    path = Path(directory)
-    path.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def get_file_extension(file_path: str) -> str:
-    """获取文件扩展名"""
-    return Path(file_path).suffix.lower()
-
-
-def is_pdf_file(file_path: str) -> bool:
-    """检查是否为 PDF 文件"""
-    return get_file_extension(file_path) == ".pdf"
-
-
-def get_filename_without_extension(file_path: str) -> str:
-    """获取不带扩展名的文件名"""
-    return Path(file_path).stem
-
-
-def get_parent_directory(file_path: str) -> str:
-    """获取父目录"""
-    return str(Path(file_path).parent)
-
-
-def file_exists(file_path: str) -> bool:
-    """检查文件是否存在"""
-    return Path(file_path).exists() and Path(file_path).is_file()
-
-
-def directory_exists(directory: str) -> bool:
-    """检查目录是否存在"""
-    return Path(directory).exists() and Path(directory).is_dir()
+    return QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))

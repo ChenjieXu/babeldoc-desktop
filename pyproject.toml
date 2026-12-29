@@ -1,19 +1,24 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
+requires = ["setuptools==80.9.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "babeldoc-desktop"
 version = "0.2.0"
-description = "BabelDOC Desktop - PySide6 版本"
+description = "Desktop PDF translation with BabelDOC, batch processing and bilingual output"
 readme = "README.md"
 license = "AGPL-3.0-only"
-requires-python = ">=3.10"
+requires-python = ">=3.10,<3.14"
 dependencies = [
     "PySide6>=6.6.0",
     "babeldoc==0.5.22",
     "tiktoken>=0.12.0",
 ]
+
+[project.urls]
+Repository = "https://github.com/ChenjieXu/babeldoc-desktop"
+Documentation = "https://babeldoc-desktop.readthedocs.io/"
+Issues = "https://github.com/ChenjieXu/babeldoc-desktop/issues"
 
 [project.optional-dependencies]
 dev = [
@@ -24,12 +29,13 @@ dev = [
 babeldoc-desktop = "src.main:main"
 
 [tool.setuptools]
-include-package-data = true
+include-package-data = false
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["src", "src.*"]
+include = ["src", "src.*", "resources.icons"]
 namespaces = true
 
 [tool.setuptools.package-data]
 "src.ui.styles" = ["*.qss"]
+"resources.icons" = ["icon.png", "*.svg"]

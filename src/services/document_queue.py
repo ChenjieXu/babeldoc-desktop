@@ -1,0 +1,68 @@
+"""Batch input validation, independent of widgets and store state."""
+
+import re
+from collections import Counter
+from os.path import realpath
+from pathlib import Path
+from uuid import uuid4
+
+from src.models.translation import UploadedFile
+
+
+def _read_pdf(path: Path, seen: set[Path], max_size: int) -> UploadedFile | str:
+    """Return an upload or a short rejection reason for the batch summary."""
+    key = Path(realpath(path))
+    if key in seen:
+        return "重复"
+    if path.suffix.lower() != ".pdf":
+        return "格式不支持"
+    size = path.stat().st_size
+    if not path.is_file():
+        return "无法读取"
+    if size > max_size:
+        return "超过 500 MB"
+    with path.open("rb") as stream:
+        if b"%PDF-" not in stream.read(1024):
+            return "无效 PDF"
+    seen.add(key)
+    return UploadedFile(
+        id=str(uuid4()), name=path.name, path=str(path.absolute()), size=size
+    )
+
+
+def collect_pdfs(
+    file_paths: list[str], existing: list[UploadedFile], max_size: int
+) -> tuple[list[UploadedFile], Counter[str], list[str]]:
+    seen = {Path(realpath(f.path)) for f in existing}
+    accepted = []
+    reasons = Counter()
+    details = []
+    for file_path in file_paths:
+        path = Path(file_path)
+        try:
+            result = _read_pdf(path, seen, max_size)
+        except (OSError, ValueError, RuntimeError):
+            result = "无法读取"
+        if isinstance(result, UploadedFile):
+            accepted.append(result)
+        else:
+            reasons[result] += 1
+            details.append(f"{path.name} · {result}")
+    return accepted, reasons, details
+
+
+def normalize_pages(text: str) -> str | None:
+    """Accept BabelDOC's open ranges, and normalize common pasted punctuation."""
+    if not text.strip():
+        return None
+    text = text.translate(str.maketrans("，–—－", ",---"))
+    parts = []
+    for part in text.split(","):
+        part = re.sub(r"\s*-\s*", "-", part.strip())
+        if not re.fullmatch(r"[0-9]{1,9}(-[0-9]{0,9})?|-[0-9]{1,9}", part):
+            raise ValueError("页码格式有误，请输入如 1-5, 8 或 10-")
+        first, _, last = part.partition("-")
+        if int(first or 1) < 1 or (last and int(last) < int(first or 1)):
+            raise ValueError("页码从 1 开始，结束页不能小于起始页")
+        parts.append(part)
+    return ",".join(parts)
