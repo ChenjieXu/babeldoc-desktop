@@ -83,7 +83,19 @@ class ReleaseConfigurationTests(unittest.TestCase):
         self.assertIn("actions/deploy-pages@", deploy)
         self.assertNotIn("actions/checkout@", deploy)
 
-    def test_readthedocs_site_and_product_readme_are_wired_together(self):
+    def test_public_links_use_the_pages_project_url(self):
+        url = "https://chenjiexu.github.io/babeldoc-desktop/"
+        with (PROJECT_ROOT / "pyproject.toml").open("rb") as stream:
+            self.assertEqual(tomllib.load(stream)["project"]["urls"]["Documentation"], url)
+        for name in ("README.md", "README.en.md"):
+            with self.subTest(name=name):
+                readme = (PROJECT_ROOT / name).read_text(encoding="utf-8")
+                self.assertIn(f'href="{url}"', readme)
+                self.assertNotIn("babeldoc-desktop.readthedocs.io", readme)
+        changes = (PROJECT_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertIn(f"({url}getting-started/)", changes)
+
+    def test_legacy_site_and_documentation_assets_remain_available(self):
         readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
         readthedocs = (PROJECT_ROOT / ".readthedocs.yaml").read_text(
             encoding="utf-8"
@@ -98,7 +110,7 @@ class ReleaseConfigurationTests(unittest.TestCase):
         self.assertIn("fail_on_warning: true", readthedocs)
         self.assertIn("mkdocs-material==", requirements)
         self.assertIn("docs/assets/app-overview.png", readme)
-        self.assertIn("readthedocs.org/projects/babeldoc-desktop/badge", readme)
+        self.assertIn("actions/workflows/pages.yml/badge.svg", readme)
         self.assertIn("模型与设置: configuration.md", mkdocs)
         self.assertTrue((PROJECT_ROOT / "docs" / "assets" / "logo.png").is_file())
         self.assertTrue(

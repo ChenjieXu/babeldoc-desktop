@@ -5,14 +5,14 @@
   <p>
     <a href="README.en.md">English</a> ·
     <a href="https://github.com/ChenjieXu/babeldoc-desktop/releases/latest"><strong>下载桌面版</strong></a> ·
-    <a href="https://babeldoc-desktop.readthedocs.io/">使用手册</a> ·
+    <a href="https://chenjiexu.github.io/babeldoc-desktop/">使用手册</a> ·
     <a href="https://github.com/ChenjieXu/babeldoc-desktop/issues">反馈问题</a> ·
     <a href="CONTRIBUTING.md">参与开发</a>
   </p>
   <p>
     <a href="https://github.com/ChenjieXu/babeldoc-desktop/releases"><img src="https://img.shields.io/github/v/release/ChenjieXu/babeldoc-desktop?color=225bd4" alt="最新版本" /></a>
     <a href="https://github.com/ChenjieXu/babeldoc-desktop/actions/workflows/ci.yml"><img src="https://github.com/ChenjieXu/babeldoc-desktop/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI" /></a>
-    <a href="https://babeldoc-desktop.readthedocs.io/"><img src="https://readthedocs.org/projects/babeldoc-desktop/badge/?version=latest" alt="文档构建" /></a>
+    <a href="https://chenjiexu.github.io/babeldoc-desktop/"><img src="https://github.com/ChenjieXu/babeldoc-desktop/actions/workflows/pages.yml/badge.svg?branch=master" alt="文档构建" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-215bd4" alt="AGPL-3.0-only" /></a>
   </p>
 </div>
@@ -34,13 +34,13 @@ BabelDOC Desktop 是一款基于 [BabelDOC](https://github.com/funstory-ai/Babel
 
 需要离线阅读时，下载同页的 `manual.zip` 结尾的压缩包，完整解压并打开 `manual/index.html`。
 
-请用同一版本中的 `SHA256SUMS.txt` [校验下载文件](docs/getting-started.md)。macOS 包采用临时签名，未经 Apple 公证。Windows 包未使用 Authenticode 签名。本文对应当前源码，具体下载版本请核对[变更记录](CHANGELOG.md)。
+请用同一版本中的 `SHA256SUMS.txt` [校验下载文件](https://chenjiexu.github.io/babeldoc-desktop/getting-started/)。macOS 包采用临时签名，未经 Apple 公证。Windows 包未使用 Authenticode 签名。本文对应当前源码，具体下载版本请核对[变更记录](CHANGELOG.md)。
 
 ## 用两页样例试译一页
 
-[下载河流水位记录 PDF](docs/assets/field-notes.pdf) · [下载配套术语表 CSV](docs/assets/field-terms.csv)
+[下载河流水位记录 PDF](https://chenjiexu.github.io/babeldoc-desktop/assets/field-notes.pdf) · [下载配套术语表 CSV](https://chenjiexu.github.io/babeldoc-desktop/assets/field-terms.csv)
 
-1. **配置模型。** 在 **设置 → 模型与服务** 选择服务商，填写可用的模型名称、Base URL 和密钥。可连接本机 Ollama 或远程服务，详见[配置示例](docs/configuration.md)。
+1. **配置模型。** 在 **设置 → 模型与服务** 选择服务商，填写可用的模型名称、Base URL 和密钥。可连接本机 Ollama 或远程服务，详见[配置示例](https://chenjiexu.github.io/babeldoc-desktop/configuration/)。
 2. **找一页正文。** 拖入 `field-notes.pdf`，或按 ⌘O / Ctrl+O 添加。点击 **预览**，翻到第 2 页，选择 **用当前页设置翻译范围**。
 3. **设置术语。** 选择 English → 简体中文和仅双语输出，导入 `field-terms.csv`，暂时关闭自动提取术语。确认左下角的页码和保存位置后开始翻译。
 4. **核对结果。** 打开译文，检查第二页中的 `water level`、`river gauge` 和最高读数 `47 cm`。要翻译整份文档，请重新添加文件，清空页码并选择新的保存位置。
@@ -61,11 +61,11 @@ BabelDOC Desktop 是一款基于 [BabelDOC](https://github.com/funstory-ai/Babel
 - **保护旧文件。** 默认在各自源文件旁保存。不同目录的同名 PDF 集中导出时可能重名，应用会阻止冲突。已有输出文件须确认后才会继续。
 - **中断后重试。** 已完成文件退出待办队列，失败或取消后可重新开始其余文档。退出程序前请记下保存位置，结果列表仅保留本次会话。
 
-[完整翻译流程](docs/translation.md) · [设置保留规则](docs/configuration.md) · [排查失败与恢复](docs/troubleshooting.md) · [从旧版本升级](docs/upgrading.md)
+[完整翻译流程](https://chenjiexu.github.io/babeldoc-desktop/translation/) · [设置保留规则](https://chenjiexu.github.io/babeldoc-desktop/configuration/) · [排查失败与恢复](https://chenjiexu.github.io/babeldoc-desktop/troubleshooting/) · [从旧版本升级](https://chenjiexu.github.io/babeldoc-desktop/upgrading/)
 
 ## 文档会发到哪里
 
-PDF 预览在本机完成。翻译和术语提取会把内容发给所选服务，启用远程布局服务还会发送页面图像。远程服务可能收费。本机也可能保存译文缓存。处理敏感文档前请阅读[安全与隐私](docs/security.md)。
+PDF 预览在本机完成。翻译和术语提取会把内容发给所选服务，启用远程布局服务还会发送页面图像。远程服务可能收费。本机也可能保存译文缓存。处理敏感文档前请阅读[安全与隐私](https://chenjiexu.github.io/babeldoc-desktop/security/)。
 
 建议在密钥字段填写 `env:BABELDOC_API_KEY`，并在启动应用的环境中设置该变量。直接填写的密钥会以明文保存在本机。请勿在公开 Issue 中附上原始 PDF、设置或日志。涉及泄露风险时请使用[私密报告流程](SECURITY.md)。
 
@@ -85,6 +85,6 @@ uv run --no-sync ruff check .
 uv run --no-sync python -m unittest discover -s tests -v
 ```
 
-已有布局模型与字体时，可[通过本机 HTTP 服务验证整条翻译流程](docs/integration-testing.md)，无需真实密钥。更多信息见[架构和设计](DESIGN.md)、[开发与构建](docs/development.md)和[贡献指南](CONTRIBUTING.md)。
+已有布局模型与字体时，可[通过本机 HTTP 服务验证整条翻译流程](https://chenjiexu.github.io/babeldoc-desktop/integration-testing/)，无需真实密钥。更多信息见[架构和设计](DESIGN.md)、[开发与构建](https://chenjiexu.github.io/babeldoc-desktop/development/)和[贡献指南](CONTRIBUTING.md)。
 
 本项目使用 [AGPL-3.0-only](LICENSE)。感谢 BabelDOC、Qt for Python 及相关开源项目。[第三方组件和资源来源](THIRD_PARTY_NOTICES.md)。

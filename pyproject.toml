@@ -18,7 +18,7 @@ dependencies = [
 
 [project.urls]
 Repository = "https://github.com/ChenjieXu/babeldoc-desktop"
-Documentation = "https://babeldoc-desktop.readthedocs.io/"
+Documentation = "https://chenjiexu.github.io/babeldoc-desktop/"
 Issues = "https://github.com/ChenjieXu/babeldoc-desktop/issues"
 
 [project.optional-dependencies]
