@@ -2,14 +2,19 @@
 
 from typing import Callable, Optional
 
-from PySide6.QtWidgets import QLabel, QMessageBox, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from src.models.settings import ModelConfig
 from src.models.translation import RuntimeOverrides
-from src.services.translation_request_factory import (
-    build_translation_request,
-    validate_batch_destinations,
-)
+from src.services.translation_request_factory import build_translation_request
 from src.stores.settings_store import get_settings_store
 from src.stores.translation_store import get_translation_store
 from src.ui.styles import icon
@@ -41,11 +46,18 @@ class ActionButtons(QWidget):
         self.action_summary.setWordWrap(True)
         layout.addWidget(self.action_summary)
 
+        commands = QHBoxLayout()
+        self.retry_button = QPushButton("仅重试失败项")
+        self.retry_button.setObjectName("primary_button")
+        self.retry_button.setMinimumHeight(44)
+        self.retry_button.clicked.connect(lambda: self._on_start_clicked(retry=True))
+        commands.addWidget(self.retry_button)
         self.start_button = QPushButton(icon("play", "#ffffff"), "  开始翻译")
         self.start_button.setObjectName("start_button")
-        self.start_button.setMinimumSize(184, 44)
+        self.start_button.setMinimumHeight(44)
         self.start_button.clicked.connect(self._on_start_clicked)
-        layout.addWidget(self.start_button)
+        commands.addWidget(self.start_button)
+        layout.addLayout(commands)
 
         self.cancel_button = QPushButton("取消翻译")
         self.cancel_button.setObjectName("cancel_button")
@@ -70,7 +82,20 @@ class ActionButtons(QWidget):
                 self._current_runtime_config()
             except ValueError as exc:
                 error = str(exc)
-        self.start_button.setVisible(not is_running)
+        failed = self.translation_store.failed_upload
+        count = len(self.translation_store.uploaded_files)
+        self.retry_button.setVisible(bool(failed) and not is_running)
+        self.retry_button.setEnabled(
+            bool(failed) and has_model and not error and not is_running
+        )
+        self.start_button.setVisible(not is_running and (not failed or count > 1))
+        self.start_button.setText(f"翻译队列 {count} 份" if failed else "  开始翻译")
+        style = "secondary_button" if failed else "start_button"
+        if self.start_button.objectName() != style:
+            self.start_button.setObjectName(style)
+            self.start_button.style().unpolish(self.start_button)
+            self.start_button.style().polish(self.start_button)
+            self.start_button.setIcon(QIcon() if failed else icon("play", "#ffffff"))
         self.start_button.setEnabled(
             has_files and has_model and not is_running and not error
         )
@@ -89,10 +114,11 @@ class ActionButtons(QWidget):
                 if self.settings_store.get_all_models()
                 else "请先配置翻译模型"
             )
+        elif failed:
+            summary = "重试使用当前设置，可能再次计费。"
         elif not has_files:
             summary = "添加 PDF 后即可开始翻译"
         else:
-            count = len(self.translation_store.uploaded_files)
             summary = f"已就绪 · 将依次翻译 {count} 份文档"
         self.action_summary.setText(summary)
 
@@ -117,13 +143,18 @@ class ActionButtons(QWidget):
                 return model
         return None
 
-    def _on_start_clicked(self):
+    def _on_start_clicked(self, *, retry=False):
         model = self.settings_store.get_selected_model()
         if not model:
             QMessageBox.warning(self, "提示", "请先选择翻译模型")
             return
 
         files = self.translation_store.uploaded_files
+        if retry:
+            failed = self.translation_store.failed_upload
+            if not failed:
+                return
+            files = [failed]
         if not files:
             QMessageBox.warning(self, "提示", "请先上传 PDF 文件")
             return
@@ -146,7 +177,7 @@ class ActionButtons(QWidget):
                 )
                 for file in files
             ]
-            existing = validate_batch_destinations(requests)
+            existing = self.translation_store.validate_destinations(requests)
             if existing:
                 sample = "\n".join(str(path) for path in existing[:4])
                 reply = QMessageBox.question(

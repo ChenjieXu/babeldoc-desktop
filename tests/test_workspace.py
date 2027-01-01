@@ -121,6 +121,59 @@ class WorkspaceTests(unittest.TestCase):
             self.assertFalse(uploader.importing)
             self.assertEqual(len(self.store.uploaded_files), 1)
 
+    def test_retry_only_failed_upload_uses_current_options_and_waits_for_worker(self):
+        from test_engine_lifecycle import Service
+
+        service = Service()
+        with patch(
+            "src.stores.translation_store.get_translation_service", return_value=service
+        ):
+            store = TranslationStore()
+        with patch("src.stores.translation_store._translation_store", store):
+            window = MainWindow()
+            self.addCleanup(window.deleteLater)
+            window.resize(1000, 680)
+            window.show()
+            for name in ("success", "failed", "pending"):
+                store.add_uploaded_file(
+                    UploadedFile(name, name + ".pdf", f"/tmp/{name}.pdf", 1)
+                )
+            actions = window.action_buttons
+            actions.start_button.click()
+            service.translation_finished.emit(
+                {"monoPdfPath": "/tmp/success.zh.mono.pdf"}
+            )
+            service.worker_finished.emit()
+            service.error_occurred.emit("offline")
+            self.assertFalse(actions.retry_button.isVisible())
+            service.worker_finished.emit()
+            self.app.processEvents()
+            self.assertIn("failed.pdf", store.stage)
+            self.assertTrue(actions.retry_button.isVisible())
+            self.assertIn("2", actions.start_button.text())
+            for button in (actions.retry_button, actions.start_button):
+                self.assertEqual(button.visibleRegion().boundingRect(), button.rect())
+            window.sidebar.pages_input.setText("0")
+            self.assertFalse(actions.retry_button.isEnabled())
+            window.sidebar.pages_input.setText("3")
+            actions.retry_button.click()
+            self.assertFalse(actions.retry_button.isVisible())
+            requests = [c.args[0] for c in service.start_translation.call_args_list]
+            self.assertEqual(
+                [Path(r.input_file).stem for r in requests],
+                ["success", "failed", "failed"],
+            )
+            self.assertEqual(requests[-1].pages, "3")
+            service.translation_finished.emit(
+                {"monoPdfPath": "/tmp/failed.zh.mono.pdf"}
+            )
+            service.worker_finished.emit()
+            self.assertEqual([f.id for f in store.uploaded_files], ["pending"])
+            self.assertEqual(len(store.result_files), 2)
+            self.assertFalse(actions.retry_button.isVisible())
+            self.assertFalse(window.header.results_button.isChecked())
+            self.assertEqual(service.start_translation.call_count, 3)
+
     def test_primary_action_stays_visible_at_minimum_size(self):
         self.window.resize(1000, 680)
         self.window.show()

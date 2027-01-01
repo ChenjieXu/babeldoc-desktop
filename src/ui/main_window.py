@@ -270,6 +270,9 @@ class MainWindow(QMainWindow):
         self._update_header()
 
     def _show_completed(self) -> None:
+        if self.translation_store.uploaded_files:
+            self.header.work_button.setChecked(True)
+            return
         if self.translation_store.result_files:
             self.results_display.search.clear()
             self.header.results_button.setChecked(True)

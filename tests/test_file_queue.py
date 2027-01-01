@@ -58,6 +58,15 @@ class FileQueueTests(unittest.TestCase):
         self.queue.upload_area.files_dropped.emit(files)
         self.wait_for(lambda: not self.queue.importing)
 
+    def test_hardlinked_pdf_only_queues_once_across_selections(self):
+        alias = self.root / "copy.pdf"
+        alias.hardlink_to(self.first)
+        self.add_files([self.first, str(alias)])
+        self.assertEqual(len(self.store.uploaded_files), 1)
+        self.add_files([str(alias)])
+        self.assertEqual(len(self.store.uploaded_files), 1)
+        self.assertIn("重复", self.queue.notice.text())
+
     def test_cancel_during_read_discards_partial_batch_and_allows_reselection(self):
         entered, release, returned = Event(), Event(), Event()
         reader = document_queue._read_pdf

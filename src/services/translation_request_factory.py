@@ -1,5 +1,6 @@
 """Build typed translation requests from persisted settings and runtime overrides."""
 
+from collections.abc import Iterable
 import sys
 from pathlib import Path
 from typing import Optional
@@ -8,7 +9,9 @@ from src.models.settings import ModelConfig, Settings
 from src.models.translation import RuntimeOverrides, TranslationConfig, UploadedFile
 
 
-def validate_batch_destinations(requests: list[TranslationConfig]) -> list[Path]:
+def validate_batch_destinations(
+    requests: list[TranslationConfig], *, protected_paths: Iterable[str] = ()
+) -> list[Path]:
     """BabelDOC names outputs using the source stem and target language."""
 
     def keys(path: Path) -> set[str | tuple[int, int]]:
@@ -26,6 +29,9 @@ def validate_batch_destinations(requests: list[TranslationConfig]) -> list[Path]
         return {value}
 
     inputs = set()
+    protected = set()
+    for path in protected_paths:
+        protected.update(keys(Path(path)))
     outputs = set()
     existing = []
     for request in requests:
@@ -61,6 +67,10 @@ def validate_batch_destinations(requests: list[TranslationConfig]) -> list[Path]
                 if destination & inputs:
                     raise ValueError(
                         f"输出将覆盖队列中的源文件 {output.name}，请更改输出目录。"
+                    )
+                if destination & protected:
+                    raise ValueError(
+                        f"输出 {output.name} 会覆盖待处理的文档或已有结果，请更改输出目录。"
                     )
                 if destination & outputs:
                     raise ValueError(

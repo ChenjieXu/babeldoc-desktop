@@ -2,6 +2,7 @@
 
 import re
 from collections import Counter
+from os import stat_result
 from os.path import realpath
 from pathlib import Path
 from stat import S_ISREG
@@ -11,14 +12,22 @@ from uuid import uuid4
 from src.models.translation import UploadedFile
 
 
-def _read_pdf(path: Path, seen: set[Path], max_size: int) -> UploadedFile | str:
+def _file_key(path: Path, info: stat_result) -> Path | tuple[int, int]:
+    if info.st_ino:
+        return info.st_dev, info.st_ino
+    return Path(realpath(path))
+
+
+def _read_pdf(
+    path: Path, seen: set[Path | tuple[int, int]], max_size: int
+) -> UploadedFile | str:
     """Return an upload or a short rejection reason for the batch summary."""
-    key = Path(realpath(path))
-    if key in seen:
-        return "重复"
     if path.suffix.lower() != ".pdf":
         return "格式不支持"
     info = path.stat()
+    key = _file_key(path, info)
+    if key in seen or path.absolute() in seen:
+        return "重复"
     size = info.st_size
     if not S_ISREG(info.st_mode):
         return "无法读取"
@@ -43,7 +52,13 @@ def collect_pdfs(
     for file in existing:
         if cancelled and cancelled.is_set():
             return None
-        seen.add(Path(realpath(file.path)))
+        path = Path(file.path)
+        seen.add(path.absolute())
+        try:
+            seen.add(_file_key(path, path.stat()))
+        except OSError:
+            # A disconnected source must not prevent a new local import.
+            continue
     accepted = []
     reasons = Counter()
     details = []
