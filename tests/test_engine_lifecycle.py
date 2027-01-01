@@ -249,6 +249,14 @@ class WorkerTests(unittest.TestCase):
         init.assert_not_called()
         self.assertIn("BABELDOC_TEST_MISSING", errors[0])
 
+    def test_open_error_does_not_reveal_the_input_directory(self):
+        source = str(Path.cwd() / "private-input" / "report.pdf")
+        worker = TranslationWorker(request(source))
+        error = worker._redact(f"Failed to open file '{source}'.")
+        self.assertIn("无法打开 PDF", error)
+        self.assertNotIn("private-input", error)
+        self.assertEqual(worker._redact(f"Loading {source}"), "Loading report.pdf")
+
     def test_event_stream_includes_stage_boundaries_and_filters_secrets(self):
         worker = TranslationWorker(request())
         errors, progress = [], []
