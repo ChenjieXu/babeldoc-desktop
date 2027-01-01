@@ -2,19 +2,33 @@
 
 import hashlib
 from io import BytesIO
+from itertools import product
 from pathlib import Path
 import plistlib
 import shutil
 import subprocess
+import sys
 from textwrap import dedent
 import tarfile
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile, ZipInfo
 
 from scripts.release_checksums import checksums
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def release_bash() -> str | None:
+    # Windows can resolve an unrelated launcher before Git for Windows.
+    if sys.platform == "win32":
+        git = shutil.which("git")
+        if git:
+            bash = Path(git).parent.parent / "bin" / "bash.exe"
+            if bash.is_file():
+                return str(bash)
+    return shutil.which("bash")
 
 
 class ReleaseAssetTests(unittest.TestCase):
@@ -28,38 +42,69 @@ class ReleaseAssetTests(unittest.TestCase):
         self.assertIn("sha256sum --strict --check", publish)
         self.assertNotIn("assets=(release-assets/*)", publish)
 
-    @unittest.skipUnless(
-        shutil.which("bash") and shutil.which("awk") and shutil.which("grep"),
-        "release shell required",
-    )
+    def test_windows_release_shell_prefers_git_bash_over_path_launcher(self):
+        with TemporaryDirectory() as folder:
+            git_root = Path(folder) / "Program Files" / "Git"
+            bash = git_root / "bin" / "bash.exe"
+            bash.parent.mkdir(parents=True)
+            bash.touch()
+            git = git_root / "cmd" / "git.exe"
+            with (
+                patch.object(sys, "platform", "win32"),
+                patch.object(
+                    shutil,
+                    "which",
+                    side_effect={"git": str(git), "bash": "other-shell"}.get,
+                ),
+            ):
+                self.assertEqual(release_bash(), str(bash))
+
     def test_missing_or_whitespace_only_release_notes_stop_publication(self):
+        bash = release_bash()
+        if not bash or (
+            sys.platform != "win32"
+            and not (shutil.which("awk") and shutil.which("grep"))
+        ):
+            self.skipTest("release shell required")
         workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
         start = workflow.index("          awk -v version=")
         end = workflow.index("          prerelease=()", start)
-        script = dedent(workflow[start:end])
+        script = (
+            "PATH=/usr/bin:$PATH\nRUNNER_TEMP=.\nGITHUB_REF_NAME=v1.2.3\n"
+            + dedent(workflow[start:end])
+        )
         with TemporaryDirectory() as folder:
             root = Path(folder)
-            for body in (None, "", "  \t\n", "- Fixed loading."):
-                with self.subTest(body=body):
+            # Match Actions' file-based Bash execution without Windows -c quoting.
+            (root / "notes.sh").write_bytes(script.encode("utf-8"))
+            cases = (None, "", "  \t\n", "- Fixed loading.")
+            for newline, body in product(("\n", "\r\n"), cases):
+                with self.subTest(body=body, newline=newline):
                     section = "" if body is None else f"## [1.2.3] - today\n{body}\n"
                     (root / "CHANGELOG.md").write_text(
                         f"## [Unreleased]\nUpcoming\n{section}## [1.2.2]\nOld\n",
                         encoding="utf-8",
+                        newline=newline,
                     )
                     result = subprocess.run(
-                        [
-                            "bash",
-                            "-ec",
-                            "RUNNER_TEMP=.\nGITHUB_REF_NAME=v1.2.3\n" + script,
-                        ],
+                        [bash, "--noprofile", "--norc", "-e", "notes.sh"],
                         cwd=root,
                         capture_output=True,
+                        timeout=20,
                     )
-                    self.assertEqual(
-                        result.returncode == 0, bool(body and body.strip())
-                    )
-                    if result.returncode == 0:
-                        self.assertEqual((root / "notes.md").read_text().strip(), body)
+                    diagnostic = result.stderr.decode("utf-8", errors="replace")
+                    if body and body.strip():
+                        self.assertEqual(result.returncode, 0, diagnostic)
+                        self.assertEqual(
+                            (root / "notes.md").read_text(encoding="utf-8").strip(),
+                            body,
+                        )
+                    else:
+                        self.assertEqual(result.returncode, 1, diagnostic)
+                        self.assertIn(
+                            "Missing or empty CHANGELOG.md entry for v1.2.3",
+                            diagnostic,
+                        )
 
     def test_compatibility_job_does_not_skip_runtime_tests(self):
         ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
