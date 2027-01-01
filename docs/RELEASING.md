@@ -41,7 +41,8 @@ uv run --no-sync python -I scripts/verify_wheel.py
 生成清单前，脚本还会读取压缩包并检查以下内容。
 
 - Wheel 只含一个对应版本的 `.dist-info/METADATA`，项目名与版本均匹配。
-- 离线手册的首页、示例 PDF 和 CSV 术语表均存在且非空。
+- 离线手册的首页、示例 PDF 和 CSV 术语表均存在且非空。构建阶段另用 `python scripts/verify_manual.py manual` 检查搜索资源、外部脚本和站点根路径。
+- 更新 Material 或搜索语言后，断网打开解压目录中的 `manual/index.html`，搜索“翻译”和“BabelDOC”，确认能进入对应章节。主题的搜索 Worker 和语言脚本由 `scripts/offline_manual.py` 打包。
 - 桌面启动文件的格式与目标架构匹配。Linux 和 macOS 需保留可执行权限，macOS 还需同时匹配两个 Bundle 版本字段。当前 macOS 分架构构建，若改用通用二进制，请同步更新检查和测试。
 
 组装检查不启动程序。Windows 产品版本由 Windows 构建作业验证，组装时不会从 Windows、Linux 或手册中重新推断版本。

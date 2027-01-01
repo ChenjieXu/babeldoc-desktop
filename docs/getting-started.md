@@ -35,17 +35,19 @@ sha256sum BabelDOC-v*-linux-x64.tar.gz
 
 当前构建流程使用 macOS 临时签名，尚未配置 Apple 公证或 Windows Authenticode 签名。校验值可用于检查下载内容是否一致。即使校验一致，macOS 的 Gatekeeper 或 Windows 的应用控制策略也可能拒绝启动。若系统阻止运行，先停止安装，向管理员确认允许使用的版本和安装渠道。不要关闭系统保护。升级时先[备份设置并保留旧版](upgrading.md)。
 
-使用离线手册时，下载同一版本的 `manual.zip` 结尾的压缩包，解压后打开 `manual/index.html`。保留整个文件夹即可在本机浏览截图和示例。外部链接需要网络。
+如需离线查阅，下载 `BabelDOC-v0.4.1-manual.zip`，完整解压后打开 `manual/index.html`。保留整个文件夹，搜索“重试”即可找到处理失败文档的步骤。手册搜索、截图和示例无需网络，外部链接仍需联网。
+
+如果 0.4.0 手册一直显示“正在初始化搜索引擎”，可以单独下载新版手册，无需重装桌面应用。
 
 ## 在独立 Python 环境中安装发行版
 
-已获准使用 Python 的用户可以用 [uv](https://docs.astral.sh/uv/) 安装 GitHub Release 中的 Wheel。以下以 **v0.4.0** 为例。先将 `babeldoc_desktop-0.4.0-py3-none-any.whl` 下载到一个新目录，按上面的办法核对同名文件的校验值，再在该目录打开终端。安装时需要联网下载依赖。启动时需要图形环境。
+已获准使用 Python 的用户可以用 [uv](https://docs.astral.sh/uv/) 安装 GitHub Release 中的 Wheel。以下以 **v0.4.1** 为例。先将 `babeldoc_desktop-0.4.1-py3-none-any.whl` 下载到一个新目录，按上面的办法核对同名文件的校验值，再在该目录打开终端。安装时需要联网下载依赖。启动时需要图形环境。
 
 **macOS 或 Linux**
 
 ```sh
 uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python ./babeldoc_desktop-0.4.0-py3-none-any.whl
+uv pip install --python .venv/bin/python ./babeldoc_desktop-0.4.1-py3-none-any.whl
 uv pip check --python .venv/bin/python
 .venv/bin/babeldoc-desktop
 ```
@@ -54,7 +56,7 @@ uv pip check --python .venv/bin/python
 
 ```powershell
 uv venv --python 3.12 .venv
-uv pip install --python .venv\Scripts\python.exe .\babeldoc_desktop-0.4.0-py3-none-any.whl
+uv pip install --python .venv\Scripts\python.exe .\babeldoc_desktop-0.4.1-py3-none-any.whl
 uv pip check --python .venv\Scripts\python.exe
 .\.venv\Scripts\babeldoc-desktop.exe
 ```

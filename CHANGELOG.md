@@ -2,6 +2,12 @@
 
 All notable changes to BabelDOC Desktop are documented here.
 
+## [0.4.1] - 2027-01-01
+
+离线手册不再向外部站点加载搜索脚本或查询仓库统计。完整解压 `BabelDOC-v0.4.1-manual.zip` 后打开 `manual/index.html`，断网也能搜索“重试”。使用 0.4.0 桌面版的用户只需更新手册。翻译流程和配置格式保持不变。
+
+The Chinese manual now bundles its search engine and language files. Extract the entire manual ZIP and open `manual/index.html` to search offline. Users of the 0.4.0 desktop app can update just the manual.
+
 ## [0.4.0] - 2027-01-01
 
 一批 PDF 中有一份失败时，核对模型和保存目录，选择 **仅重试失败项**。已经成功的文件不会再次提交，未开始的文件继续等待。选择 **翻译队列** 会依次提交所有剩余文档。重试使用当前设置，可能再次计费。

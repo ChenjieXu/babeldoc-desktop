@@ -111,6 +111,7 @@ jobs:
         run: |
           version="$(uv run --no-sync python -c 'from src.version import __version__; print(__version__)')"
           uv run --isolated --no-project --with-requirements docs/requirements.txt mkdocs build --strict -f mkdocs.offline.yml -d manual
+          python scripts/verify_manual.py manual
           test -s manual/index.html
           test -s manual/assets/field-notes.pdf
           test -s manual/assets/field-terms.csv

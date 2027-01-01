@@ -66,3 +66,4 @@ jobs:
         run: |
           uv run --isolated --no-project --with-requirements docs/requirements.txt mkdocs build --strict
           uv run --isolated --no-project --with-requirements docs/requirements.txt mkdocs build --strict -f mkdocs.offline.yml -d site-offline
+          python scripts/verify_manual.py site-offline
