@@ -208,8 +208,12 @@ jobs:
             libxcb-render-util0 \
             libxcb-shape0
 
+      # RapidOCR requests opencv-python, which would overwrite BabelDOC's cv2 files.
       - name: Sync locked environment
-        run: uv sync --locked --extra dev
+        run: uv sync --locked --extra dev --no-install-package opencv-python
+
+      - name: Verify the native OpenCV provider and RapidOCR image conversion
+        run: uv run --no-sync python -I scripts/verify_native_opencv.py
 
       - name: Run platform regression tests
         env:

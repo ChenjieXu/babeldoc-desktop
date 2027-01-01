@@ -53,6 +53,22 @@ class ReleaseConfigurationTests(unittest.TestCase):
                     )
                     self.assertNotIn("cache-suffix:", step)
 
+    def test_native_build_selects_headless_opencv_without_changing_wheel_checks(self):
+        release = (PROJECT_ROOT / ".github/workflows/release.yml").read_text(
+            encoding="utf-8"
+        )
+        verify, build = release.split("\n  build:\n", 1)
+        self.assertNotIn("--no-install-package", verify)
+        self.assertIn("uv pip check", verify)
+        sync = "uv sync --locked --extra dev --no-install-package opencv-python"
+        probe = "uv run --no-sync python -I scripts/verify_native_opencv.py"
+        self.assertIn(sync, build)
+        self.assertIn(probe, build)
+        self.assertLess(build.index(sync), build.index(probe))
+        self.assertLess(
+            build.index(probe), build.index("uv run --no-sync python build.py")
+        )
+
     def test_release_workflow_builds_all_desktop_targets_and_publishes_assets(self):
         workflow = (PROJECT_ROOT / ".github" / "workflows" / "release.yml").read_text(
             encoding="utf-8"
