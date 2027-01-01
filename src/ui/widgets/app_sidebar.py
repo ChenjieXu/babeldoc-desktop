@@ -269,7 +269,13 @@ class AppSidebar(QWidget):
 
     def _choose_glossaries(self) -> None:
         files = select_files(self, "CSV Files (*.csv)", multiple=True)
-        if files:
+        if any("," in path for path in files):
+            QMessageBox.warning(
+                self,
+                "未更改术语表",
+                "英文逗号用于分隔多份术语表。请移除文件名或目录名中的英文逗号后重新选择。",
+            )
+        elif files:
             self.glossary_input.setText(",".join(files))
 
     def get_config(self) -> RuntimeOverrides:

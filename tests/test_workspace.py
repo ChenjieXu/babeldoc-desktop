@@ -67,6 +67,28 @@ class WorkspaceTests(unittest.TestCase):
             self.actions.start_button.click()
             self.assertEqual(start.call_args.args[0][0].pages, "-3,5-8,10-")
 
+    def test_pasted_page_numbers_are_normalized_before_start(self):
+        with patch.object(self.store, "start_batch") as start:
+            for invalid in ("０", "８−３", "１、、２", "①", "２³"):
+                self.bar.pages_input.setText(invalid)
+                self.assertFalse(self.actions.start_button.isEnabled(), invalid)
+            self.bar.pages_input.setText("１ − ５、８，１０－")
+            self.actions.start_button.click()
+            start.assert_called_once()
+            self.assertEqual(start.call_args.args[0][0].pages, "1-5,8,10-")
+
+    @patch("src.ui.widgets.app_sidebar.QMessageBox.warning")
+    @patch("src.ui.widgets.app_sidebar.select_files")
+    def test_ambiguous_csv_path_keeps_previous_selection(self, choose, warning):
+        choose.return_value = ["a.csv", "b.csv"]
+        self.bar.glossary_button.click()
+        warning.assert_not_called()
+        choose.return_value = ["ok.csv", "a,b/terms.csv"]
+        self.bar.glossary_button.click()
+        warning.assert_called_once()
+        self.assertIn("逗号", warning.call_args.args[2])
+        self.assertEqual(self.bar.get_config().glossary_files, "a.csv,b.csv")
+
     def test_clearing_glossaries_overrides_default_for_one_task(self):
         self.bar.glossary_input.clear()
         with patch.object(self.store, "start_batch") as start:

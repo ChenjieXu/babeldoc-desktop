@@ -306,6 +306,31 @@ class PinnedEngineContractTests(unittest.TestCase):
                 Path(root) / "merged_no_watermark_dual.pdf",
             )
 
+    def test_batch_rejects_hard_link_collisions_before_translation(self):
+        from tempfile import TemporaryDirectory
+
+        from src.services.translation_request_factory import validate_batch_destinations
+
+        with TemporaryDirectory() as root:
+            source = Path(root) / "a.pdf"
+            source.write_bytes(b"source")
+            mono = Path(root) / "a.zh.mono.pdf"
+            dual = Path(root) / "a.zh.dual.pdf"
+            batch = [request(str(source), output_dir=root, output_dual=True)]
+            try:
+                os.link(source, mono)
+            except OSError as exc:
+                self.skipTest(f"Hard links unavailable: {exc}")
+            with self.assertRaisesRegex(ValueError, "源文件"):
+                validate_batch_destinations(batch)
+            mono.unlink()
+            mono.write_bytes(b"existing")
+            self.assertEqual(validate_batch_destinations(batch), [mono])
+            os.link(mono, dual)
+            with self.assertRaisesRegex(ValueError, "同一"):
+                validate_batch_destinations(batch)
+            self.assertEqual(source.read_bytes(), b"source")
+
     def test_output_cannot_overwrite_another_input(self):
         from src.services.translation_request_factory import validate_batch_destinations
 

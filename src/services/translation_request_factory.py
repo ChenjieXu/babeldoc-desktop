@@ -11,21 +11,29 @@ from src.models.translation import RuntimeOverrides, TranslationConfig, Uploaded
 def validate_batch_destinations(requests: list[TranslationConfig]) -> list[Path]:
     """BabelDOC names outputs using the source stem and target language."""
 
-    def key(path: Path) -> str:
+    def keys(path: Path) -> set[str | tuple[int, int]]:
         value = str(path.resolve())
         # macOS and Windows volumes are normally case insensitive.
-        return value.casefold() if sys.platform in ("darwin", "win32") else value
+        if sys.platform in ("darwin", "win32"):
+            value = value.casefold()
+        # resolve() follows symlinks, but hard links have distinct paths.
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            return {value}
+        if info.st_ino:
+            return {value, (info.st_dev, info.st_ino)}
+        return {value}
 
-    inputs = {key(Path(request.input_file)) for request in requests}
+    inputs = set()
     outputs = set()
     existing = []
     for request in requests:
+        inputs.update(keys(Path(request.input_file)))
         if request.glossary_files:
-            inputs.update(
-                key(Path(path.strip()).expanduser())
-                for path in request.glossary_files.split(",")
-                if path.strip()
-            )
+            for path in request.glossary_files.split(","):
+                if path.strip():
+                    inputs.update(keys(Path(path.strip()).expanduser()))
     for request in requests:
         directory = Path(request.output_dir or ".")
         source = Path(request.input_file)
@@ -49,17 +57,17 @@ def validate_batch_destinations(requests: list[TranslationConfig]) -> list[Path]
                 if not enabled:
                     continue
                 output = directory / f"{base}.{extension}"
-                destination = key(output)
-                if destination in inputs:
+                destination = keys(output)
+                if destination & inputs:
                     raise ValueError(
                         f"输出将覆盖队列中的源文件 {output.name}，请更改输出目录。"
                     )
-                if destination in outputs:
+                if destination & outputs:
                     raise ValueError(
-                        f"同名文档 {source.name} 会写入同一输出目录。"
+                        f"文档 {source.name} 的输出与其他结果同名或指向同一文件。"
                         "请改为保存到各自的源文件目录，或分批翻译并更改输出目录。"
                     )
-                outputs.add(destination)
+                outputs.update(destination)
                 if output.exists():
                     existing.append(output)
     return existing

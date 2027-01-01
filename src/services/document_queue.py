@@ -55,7 +55,9 @@ def normalize_pages(text: str) -> str | None:
     """Accept BabelDOC's open ranges, and normalize common pasted punctuation."""
     if not text.strip():
         return None
-    text = text.translate(str.maketrans("，–—－", ",---"))
+    text = text.translate(
+        str.maketrans("０１２３４５６７８９，、–—－−", "0123456789,,----")
+    )
     parts = []
     for part in text.split(","):
         part = re.sub(r"\s*-\s*", "-", part.strip())
