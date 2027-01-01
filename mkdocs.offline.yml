@@ -1,8 +1,16 @@
 INHERIT: mkdocs.yml
 use_directory_urls: false
+# Hide live repository statistics in file:// manuals.
+repo_url: ""
+edit_uri: ""
 plugins:
-  - offline
   - search:
       lang:
         - zh
         - en
+
+hooks:
+  - scripts/offline_manual.py
+
+theme:
+  custom_dir: overrides/offline
