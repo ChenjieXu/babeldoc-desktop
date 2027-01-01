@@ -1,5 +1,5 @@
 import subprocess
-import tomllib
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -21,7 +21,10 @@ class PackagingConfigurationTests(unittest.TestCase):
         self.assertLess(freeze_support, opencv_initialization)
         self.assertLess(freeze_support, pyside_import)
 
+    @unittest.skipIf(sys.version_info < (3, 11), "tomllib requires Python 3.11")
     def test_setuptools_discovers_subpackages_and_ships_stylesheets(self):
+        import tomllib
+
         with (PROJECT_ROOT / "pyproject.toml").open("rb") as file:
             config = tomllib.load(file)
 

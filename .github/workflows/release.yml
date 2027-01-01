@@ -20,17 +20,19 @@ env:
 jobs:
   verify:
     name: Verify source and wheel
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     runs-on: ubuntu-22.04
     timeout-minutes: 30
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
@@ -61,6 +63,7 @@ jobs:
         run: uv sync --locked --extra dev --no-install-project
 
       - name: Validate release version
+        id: version
         shell: bash
         run: |
           uv run --no-sync python - <<'PY'
@@ -84,6 +87,8 @@ jobs:
                   raise SystemExit(
                       f'tag/version mismatch: {actual_tag} != {expected_tag}'
                   )
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"version={__version__}", file=output)
           PY
 
       - name: Run tests
@@ -113,7 +118,7 @@ jobs:
           zip -qr "BabelDOC-v${version}-manual.zip" manual
 
       - name: Upload offline manual
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: BabelDOC-manual
           path: BabelDOC-v*-manual.zip
@@ -121,7 +126,7 @@ jobs:
           retention-days: 14
 
       - name: Upload Python wheel
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: BabelDOC-python-wheel
           path: wheelhouse/*.whl
@@ -157,12 +162,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
@@ -304,16 +309,44 @@ jobs:
             -DestinationPath "release-assets/BabelDOC-v$version-${{ matrix.asset_suffix }}.zip"
 
       - name: Upload packaged application
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: BabelDOC-${{ matrix.asset_suffix }}
           path: release-assets/*
           if-no-files-found: error
           retention-days: 14
 
+  assemble:
+    name: Check release assets
+    needs: [verify, build]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release_checksums.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: "BabelDOC-*"
+          path: release-assets
+          merge-multiple: true
+      - name: Validate all platforms, wheel and manual
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: python3 scripts/release_checksums.py release-assets "$VERSION" > SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Release-checksums
+          overwrite: true
+          path: SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     name: Publish GitHub Release
-    needs: build
+    needs: assemble
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     if: github.ref_type == 'tag'
@@ -322,7 +355,7 @@ jobs:
 
     steps:
       - name: Read the versioned release notes
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -330,17 +363,10 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Download release artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: release-assets
           merge-multiple: true
-
-      - name: Generate SHA256 checksums
-        shell: bash
-        run: |
-          cd release-assets
-          sha256sum * > SHA256SUMS.txt
-          cat SHA256SUMS.txt
 
       - name: Create GitHub Release
         shell: bash
@@ -348,7 +374,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          assets=(release-assets/*)
+          (cd release-assets && sha256sum --strict --check SHA256SUMS.txt)
+          assets=(release-assets/SHA256SUMS.txt)
+          while read -r _ filename; do
+            assets+=("release-assets/$filename")
+          done < release-assets/SHA256SUMS.txt
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             echo "Refusing to replace assets for an existing release"
             exit 1

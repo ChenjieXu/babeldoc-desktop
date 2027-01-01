@@ -33,7 +33,7 @@ jobs:
       QT_QPA_PLATFORM: offscreen
       UV_PYTHON: ${{ matrix.python }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
@@ -52,10 +52,7 @@ jobs:
         run: |
           uv run --no-sync ruff check .
           uv run --no-sync python -m compileall -q src tests scripts hooks
-      # The metadata tests use tomllib from Python 3.11. Exercise the installed
-      # app and child-process startup on 3.10, too.
       - name: Run offline regression suite
-        if: matrix.python != '3.10'
         run: uv run --no-sync python -m unittest discover -s tests -v
       - name: Verify wheel outside the checkout
         shell: bash

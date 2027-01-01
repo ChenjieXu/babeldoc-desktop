@@ -64,7 +64,7 @@ uv run --no-sync python -m unittest discover -s tests -p test_packaging.py
 
 ## 持续集成与打包
 
-CI 配置在 Pull Request、master 和 release/* 分支更新时运行。Linux、macOS、Windows 使用 Python 3.12。Linux 还检查 3.10 和 3.11，其中 3.10 运行安装和启动检查，跳过依赖 tomllib 的测试套件。
+CI 配置在 Pull Request、master 和 release/* 分支更新时运行。Linux、macOS、Windows 使用 Python 3.12。Linux 还检查 3.10 和 3.11，其中 3.10 运行离线回归、安装和启动检查，只跳过需要标准库 tomllib 的元数据用例。
 
 ```sh
 uv build --wheel --out-dir wheelhouse

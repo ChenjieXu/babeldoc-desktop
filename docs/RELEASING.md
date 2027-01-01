@@ -34,6 +34,20 @@ uv run --no-sync python -I scripts/verify_wheel.py
 
 当前 macOS 产物使用临时签名维持包完整性，尚未配置 Apple Developer ID 签名或公证。Windows 产物尚未配置 Authenticode 签名。
 
+## 在分支上预演发布
+
+在普通分支手动运行 **Release**，等待 **Check release assets** 完成。它使用只读权限，要求四个桌面包、一份离线手册和一个 Wheel 均非空且版本一致，拒绝缺少或多余的文件。校验通过后可在工作流附件中下载 `Release-checksums`。分支预演不会创建 GitHub Release。
+
+本地复核时，将六份构建产物的外层 Actions 压缩包解开，把内层原始文件放进同一个空目录 `release-assets/`，不要解压内层安装包。另将 `Release-checksums` 解到项目根目录。以下命令在 Bash 中运行。
+
+```bash
+version="$(python3 -c 'from src.version import __version__; print(__version__)')"
+python3 scripts/release_checksums.py release-assets "$version" > local-sha256.txt
+diff -u SHA256SUMS.txt local-sha256.txt
+```
+
+如有差异，先核对下载的构建编号和提交，检查缺失或损坏的文件。不要混用分支预演与标签构建的附件。只有标签作业具有发布写权限，上传前会再次对照清单校验下载的六个文件。
+
 ## 归档、许可和说明
 
 - **Release** 在各自平台的锁定环境中运行 `scripts/collect_licenses.py notices`。归档内的 `notices/INDEX.md` 记录构建环境，不能用包数量推断实际二进制组件数量。请另查 `third_party/`、`THIRD_PARTY_NOTICES.md` 和对应版本的上游许可。

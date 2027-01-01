@@ -5,7 +5,7 @@ from fnmatch import fnmatch
 from io import StringIO
 from pathlib import Path
 import subprocess
-import tomllib
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -15,7 +15,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class DistributionTests(unittest.TestCase):
+    @unittest.skipIf(sys.version_info < (3, 11), "tomllib requires Python 3.11")
     def test_wheel_includes_icons_and_styles_without_local_data(self):
+        import tomllib
+
         with (ROOT / "pyproject.toml").open("rb") as source:
             config = tomllib.load(source)["tool"]["setuptools"]
         packages = config["packages"]["find"]["include"]

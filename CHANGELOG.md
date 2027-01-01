@@ -2,6 +2,12 @@
 
 All notable changes to BabelDOC Desktop are documented here.
 
+## [Unreleased]
+
+- Accept full-width page numbers and warn before selecting glossary paths containing commas.
+- Reject output paths that are hard links to inputs or other outputs before starting a batch.
+- Run offline tests on Python 3.10 and verify the complete release manifest in branch rehearsals and tagged builds.
+
 ## [0.3.0] - 2026-12-29
 
 先预览 PDF 的一页，再为整批文档指定翻译范围和保存位置。新版可搜索本次会话中的译文，失败或取消后会保留未处理文档。
