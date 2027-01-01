@@ -50,6 +50,7 @@ BabelDOC Desktop 是一款基于 [BabelDOC](https://github.com/funstory-ai/Babel
 
 ![预览第二页并将页码应用到队列](docs/assets/preview.png)
 ![按名称、目录或类型在本次会话中查找译文](docs/assets/results.png)
+![批量翻译暂停后，可仅重试失败文档或继续翻译整个队列](docs/assets/retry.png)
 ![深色主题下的空工作台](docs/assets/workspace-dark.png)
 
 </details>

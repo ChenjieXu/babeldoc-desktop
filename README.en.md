@@ -52,6 +52,7 @@ Download the [fictional river survey](https://babeldoc.xiaolaohu.space/assets/fi
 <summary>See the page picker and results</summary>
 
 ![Choose the second page of the survey](docs/assets/preview.png)
+![Retry just the failed report or run both queued PDFs](docs/assets/retry.png)
 ![Search the current session and open a file or its folder](docs/assets/results.png)
 
 </details>
