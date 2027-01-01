@@ -59,7 +59,7 @@ BabelDOC Desktop 是一款基于 [BabelDOC](https://github.com/funstory-ai/Babel
 - **页码共用。** `1-5, 8` 表示第 1 至 5 页和第 8 页。若各份报告正文从不同页开始，请分批处理。
 - **选择阅读方式。** 可左右并排或按页交替，调整原文、译文的先后顺序，也能同时生成单语版。
 - **保护旧文件。** 默认在各自源文件旁保存。不同目录的同名 PDF 集中导出时可能重名，应用会阻止冲突。已有输出文件须确认后才会继续。
-- **中断后重试。** 已完成文件退出待办队列，失败或取消后可重新开始其余文档。退出程序前请记下保存位置，结果列表仅保留本次会话。
+- **只重试一份。** 批次遇错会暂停。修正设置后选择 **仅重试失败项**，其余文档保持待处理。选择 **翻译队列** 才会连同其余文档一起提交。重试可能再次计费。退出程序前请记下保存位置，结果列表仅保留本次会话。
 
 [完整翻译流程](https://babeldoc.xiaolaohu.space/translation/) · [设置保留规则](https://babeldoc.xiaolaohu.space/configuration/) · [排查失败与恢复](https://babeldoc.xiaolaohu.space/troubleshooting/) · [从旧版本升级](https://babeldoc.xiaolaohu.space/upgrading/)
 

@@ -39,13 +39,13 @@ sha256sum BabelDOC-v*-linux-x64.tar.gz
 
 ## 在独立 Python 环境中安装发行版
 
-已获准使用 Python 的用户可以用 [uv](https://docs.astral.sh/uv/) 安装 GitHub Release 中的 Wheel。以下以 **v0.3.0** 为例。先将 `babeldoc_desktop-0.3.0-py3-none-any.whl` 下载到一个新目录，按上面的办法核对同名文件的校验值，再在该目录打开终端。安装时需要联网下载依赖。启动时需要图形环境。
+已获准使用 Python 的用户可以用 [uv](https://docs.astral.sh/uv/) 安装 GitHub Release 中的 Wheel。以下以 **v0.4.0** 为例。先将 `babeldoc_desktop-0.4.0-py3-none-any.whl` 下载到一个新目录，按上面的办法核对同名文件的校验值，再在该目录打开终端。安装时需要联网下载依赖。启动时需要图形环境。
 
 **macOS 或 Linux**
 
 ```sh
 uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python ./babeldoc_desktop-0.3.0-py3-none-any.whl
+uv pip install --python .venv/bin/python ./babeldoc_desktop-0.4.0-py3-none-any.whl
 uv pip check --python .venv/bin/python
 .venv/bin/babeldoc-desktop
 ```
@@ -54,7 +54,7 @@ uv pip check --python .venv/bin/python
 
 ```powershell
 uv venv --python 3.12 .venv
-uv pip install --python .venv\Scripts\python.exe .\babeldoc_desktop-0.3.0-py3-none-any.whl
+uv pip install --python .venv\Scripts\python.exe .\babeldoc_desktop-0.4.0-py3-none-any.whl
 uv pip check --python .venv\Scripts\python.exe
 .\.venv\Scripts\babeldoc-desktop.exe
 ```

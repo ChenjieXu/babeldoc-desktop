@@ -2,7 +2,18 @@
 
 All notable changes to BabelDOC Desktop are documented here.
 
-## [Unreleased]
+## [0.4.0] - 2027-01-01
+
+一批 PDF 中有一份失败时，核对模型和保存目录，选择 **仅重试失败项**。已经成功的文件不会再次提交，未开始的文件继续等待。选择 **翻译队列** 会依次提交所有剩余文档。重试使用当前设置，可能再次计费。
+
+- 导入时可以取消检查。同一个文件的硬链接只入队一次。离线手册附示例 PDF 和术语表。
+- 升级前请退出旧版，备份设置与原安装包。用本次发布的 SHA256SUMS.txt 校验附件。macOS 使用临时签名，未经 Apple 公证。Windows 未使用 Authenticode 签名。
+- [使用说明](https://babeldoc.xiaolaohu.space/translation/) · [English guide](https://github.com/ChenjieXu/babeldoc-desktop/blob/v0.4.0/README.en.md)
+
+### Batch recovery and upgrades
+
+- Retry one failed PDF with current settings or continue the whole queue. Pending inputs and existing session results are protected during retry. Repeated requests may incur charges.
+- Keep a settings backup. macOS builds are ad hoc signed without notarization and Windows builds are unsigned. Source installs use Python 3.10–3.12.
 
 - Check PDFs in the background, support cancelling an import before it reaches the queue, and create row controls as users scroll.
 - Keep an unrecognized model selection unset until the user chooses a destination. Show the recovery filename if damaged settings are moved aside.
