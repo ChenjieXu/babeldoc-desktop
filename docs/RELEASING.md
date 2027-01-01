@@ -21,6 +21,18 @@ uv pip check
 uv run --no-sync python -I scripts/verify_wheel.py
 ```
 
+## 单独构建桌面应用
+
+使用另一份干净检出和全新的虚拟环境。BabelDOC 引入 `opencv-python-headless`，RapidOCR 1.4.4 声明依赖 `opencv-python`。两者都安装为 `cv2`，安装顺序可能改变打包内容。桌面界面由 PySide6 提供，原生构建只保留 [OpenCV 无界面版](https://pypi.org/project/opencv-python/)，避免在 Linux 额外打入 Qt 5。
+
+```bash
+uv sync --locked --extra dev --no-install-package opencv-python --python 3.12
+uv run --no-sync python -I scripts/verify_native_opencv.py
+uv run --no-sync python build.py
+```
+
+这里的[部分安装](https://docs.astral.sh/uv/concepts/projects/sync/#partial-installations)仅用于 PyInstaller。这个环境中 `uv pip check` 会报告 RapidOCR 缺少名为 `opencv-python` 的发行包。打包前的脚本会检查 `cv2` 只有一个提供方，并用 RapidOCR 实际转换灰度图。上面的 Wheel 检查仍应使用完整环境并通过 `uv pip check`。不要在两种环境间复用 `.venv`。
+
 ## 构建目标
 
 | 平台 | 运行器 | 文件后缀 |
