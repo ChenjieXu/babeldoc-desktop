@@ -46,6 +46,11 @@ class MainWindow(QMainWindow):
         self.setup_ui()
         self.setup_connections()
         self._set_theme()
+        backup = self.sidebar.settings_store.recovery_backup
+        if backup:
+            self.statusBar().showMessage(
+                f"设置文件损坏，已使用默认设置。原文件已保留为 {backup.name}，请勿公开。"
+            )
 
     def setup_ui(self) -> None:
         self.setWindowTitle("BabelDOC Desktop")
@@ -188,6 +193,7 @@ class MainWindow(QMainWindow):
         )
         self.header.results_button.toggled.connect(self._show_results)
         self.file_uploader.page_chosen.connect(self._use_preview_page)
+        self.file_uploader.importing_changed.connect(self._on_importing)
         self.sidebar.configure_button.clicked.connect(self._open_settings_dialog)
         self.header.settings_requested.connect(self._open_settings_dialog)
         self.translation_store.batch_stopped.connect(self._finish_deferred_close)
@@ -208,6 +214,7 @@ class MainWindow(QMainWindow):
         self.sidebar.settings_store.path_settings_changed.connect(self._update_preview)
         self.sidebar.settings_store.pdf_settings_changed.connect(self._update_preview)
         self.sidebar.settings_store.providers_changed.connect(self._update_header)
+        self.sidebar.settings_store.selected_model_changed.connect(self._update_header)
         self._on_running(store.is_running)
         self._show_results(False)
         self._update_preview()
@@ -238,6 +245,13 @@ class MainWindow(QMainWindow):
             self.header.work_button.setChecked(True)
         self._update_header()
 
+    def _on_importing(self, importing: bool) -> None:
+        self.action_buttons.setDisabled(importing)
+        available = not importing and not self.translation_store.is_running
+        self.open_shortcut.setEnabled(available)
+        self.open_hint.setVisible(available)
+        self.results_display.add_button.setEnabled(available)
+
     def _on_running(self, running: bool) -> None:
         for control in (
             self.sidebar,
@@ -256,6 +270,9 @@ class MainWindow(QMainWindow):
         self._update_header()
 
     def _show_completed(self) -> None:
+        if self.translation_store.uploaded_files:
+            self.header.work_button.setChecked(True)
+            return
         if self.translation_store.result_files:
             self.results_display.search.clear()
             self.header.results_button.setChecked(True)
@@ -290,7 +307,9 @@ class MainWindow(QMainWindow):
         elif store.stage == "已取消":
             status = "已取消"
         elif not self.sidebar.model_combo.currentData():
-            status = "待配置模型"
+            status = (
+                "待选择模型" if self.sidebar.model_combo.isEnabled() else "待配置模型"
+            )
         elif store.uploaded_files:
             status = f"待翻译  {len(store.uploaded_files)} 份"
         elif store.result_files:
@@ -314,6 +333,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Allow cooperative cancellation a bounded window before hard exit."""
+        self.file_uploader.cancel_import()
         if self.translation_store.is_running:
             if not self._closing_after_cancel:
                 self._closing_after_cancel = True

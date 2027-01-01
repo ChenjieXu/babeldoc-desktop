@@ -76,6 +76,7 @@ class TranslationStore(QObject):
         self._error: Optional[str] = None
         self._uploaded_files: List[UploadedFile] = []
         self._result_files: List[ResultFile] = []
+        self._failed_upload: Optional[UploadedFile] = None
         self._logs: List[str] = []
         self._translation_service = get_translation_service()
         self._requests: List[TranslationConfig] = []
@@ -128,6 +129,11 @@ class TranslationStore(QObject):
     def uploaded_files(self) -> List[UploadedFile]:
         """上传的文件列表"""
         return self._uploaded_files
+
+    @property
+    def failed_upload(self) -> Optional[UploadedFile]:
+        """Keep only the queue item, never the request or its credentials."""
+        return self._failed_upload
 
     @property
     def result_files(self) -> List[ResultFile]:
@@ -189,21 +195,23 @@ class TranslationStore(QObject):
 
     def remove_uploaded_file(self, file_id: str) -> None:
         """移除上传的文件"""
+        if self._failed_upload and self._failed_upload.id == file_id:
+            self._failed_upload = None
         self._uploaded_files = [f for f in self._uploaded_files if f.id != file_id]
         self.uploaded_files_changed.emit()
 
     def clear_uploaded_files(self) -> None:
         """清空上传的文件"""
+        self._failed_upload = None
         self._uploaded_files.clear()
         self.uploaded_files_changed.emit()
 
     def _remove_completed_upload(self, input_file: str) -> None:
         """成功完成后从待翻译队列移除对应源文件。"""
-        remaining = [file for file in self._uploaded_files if file.path != input_file]
-        if len(remaining) == len(self._uploaded_files):
-            return
-        self._uploaded_files = remaining
-        self.uploaded_files_changed.emit()
+        for item in self._uploaded_files:
+            if item.path == input_file:
+                self.remove_uploaded_file(item.id)
+                return
 
     def add_result_file(self, file: ResultFile) -> None:
         """添加结果文件"""
@@ -228,6 +236,17 @@ class TranslationStore(QObject):
         """清空日志"""
         self._logs.clear()
 
+    def validate_destinations(self, requests: list[TranslationConfig]) -> list[Path]:
+        # A retry can target a strict subset of the queue. Its outputs must
+        # not replace another input or a result from a previous attempt.
+        selected = {request.input_file for request in requests}
+        protected = [
+            item.path for item in self._uploaded_files if item.path not in selected
+        ]
+        if self._failed_upload:
+            protected.extend(item.path for item in self._result_files)
+        return validate_batch_destinations(requests, protected_paths=protected)
+
     def start_batch(self, requests: List[TranslationConfig]) -> None:
         """Start a sequential translation batch through the service layer."""
         if self.is_running:
@@ -235,7 +254,7 @@ class TranslationStore(QObject):
         if not requests:
             raise ValueError("翻译请求不能为空")
 
-        validate_batch_destinations(requests)
+        self.validate_destinations(requests)
         self.clear_logs()
         self._requests = list(requests)
         self._current_request_index = 0
@@ -350,6 +369,11 @@ class TranslationStore(QObject):
     def _stop_batch(self, outcome: _WorkerOutcome) -> None:
         """Release requests (including credentials) before notifying observers."""
         count = len(self._requests)
+        if outcome is _WorkerOutcome.FAILED:
+            path = self._requests[self._current_request_index].input_file
+            self._failed_upload = next(
+                (item for item in self._uploaded_files if item.path == path), None
+            )
         self._requests = []
         self._current_request_index = 0
         self._worker_outcome = _WorkerOutcome.IDLE
@@ -358,9 +382,15 @@ class TranslationStore(QObject):
             self.set_stage("已取消")
         elif outcome is _WorkerOutcome.SUCCEEDED:
             self.set_progress(100)
-            self.set_stage("全部完成")
+            self.set_stage(
+                "本次完成，队列仍有待处理文档" if self._uploaded_files else "全部完成"
+            )
         else:
-            self.set_stage("翻译失败")
+            self.set_stage(
+                f"翻译失败 · {self._failed_upload.name}"
+                if self._failed_upload
+                else "翻译失败"
+            )
         self.set_is_running(False)
         if outcome is _WorkerOutcome.CANCELLING:
             self.cancellation_finished.emit()
@@ -370,6 +400,7 @@ class TranslationStore(QObject):
 
     def reset(self) -> None:
         """重置状态"""
+        self._failed_upload = None
         self._requests = []
         self._current_request_index = 0
         self._worker_outcome = _WorkerOutcome.IDLE

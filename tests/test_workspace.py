@@ -46,6 +46,134 @@ class WorkspaceTests(unittest.TestCase):
             UploadedFile("id", "test.pdf", "/tmp/test.pdf", 200)
         )
 
+    def test_missing_model_selection_never_rewrites_configuration_on_startup(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as root:
+            location = Path(root) / "settings.json"
+            raw = (
+                b'{"providers":{"selectedModelId":"gone","providers":'
+                b'[{"id":"openai","models":[{"id":"m","modelName":"demo"}]}]},'
+                b'"future":{"retain":true}}'
+            )
+            location.write_bytes(raw)
+            store = SettingsStore(SettingsService())
+            with (
+                patch("src.stores.settings_store._settings_store", store),
+                patch("src.utils.config.get_settings_path", return_value=location),
+            ):
+                other = MainWindow()
+                self.addCleanup(other.deleteLater)
+                self.assertEqual(location.read_bytes(), raw)
+                self.assertIsNone(store.get_selected_model())
+                combo = other.sidebar.model_combo
+                self.assertEqual(combo.currentIndex(), -1)
+                self.assertFalse(other.action_buttons.start_button.isEnabled())
+                self.assertEqual(other.header.status.text(), "待选择模型")
+                combo.setCurrentIndex(0)
+                self.assertIn("待翻译", other.header.status.text())
+                self.assertEqual(store.get_settings().providers.selected_model_id, "m")
+                self.assertTrue(other.action_buttons.start_button.isEnabled())
+
+    def test_corrupt_configuration_reports_only_the_recovery_filename(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as root:
+            location = Path(root) / "settings.json"
+            location.write_bytes(b'{"apiKey":"mock-private"')
+            with (
+                patch(
+                    "src.stores.settings_store._settings_store",
+                    SettingsStore(SettingsService()),
+                ),
+                patch("src.utils.config.get_settings_path", return_value=location),
+            ):
+                other = MainWindow()
+                self.addCleanup(other.deleteLater)
+                self.assertEqual(
+                    other.sidebar.model_combo.currentText(), "尚未配置模型"
+                )
+                message = other.statusBar().currentMessage()
+                self.assertIn("settings.json.bak", message)
+                self.assertNotIn("mock-private", message)
+                self.assertNotIn(root, message)
+                self.assertFalse(location.exists())
+
+    def test_import_temporarily_disables_translation_and_closing_discards_it(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as root:
+            pdf = Path(root) / "new.pdf"
+            pdf.write_bytes(b"%PDF-1.7")
+            self.window.show()
+            self.app.processEvents()
+            uploader = self.window.file_uploader
+            uploader.upload_area.files_dropped.emit([str(pdf)])
+            self.assertFalse(self.actions.start_button.isEnabled())
+            self.assertFalse(self.window.open_shortcut.isEnabled())
+            self.assertFalse(self.window.results_display.add_button.isEnabled())
+            uploader.cancel_button.click()
+            self.assertTrue(self.actions.start_button.isEnabled())
+            self.assertTrue(self.window.open_shortcut.isEnabled())
+            uploader.upload_area.files_dropped.emit([str(pdf)])
+            self.window.close()
+            self.app.processEvents()
+            self.assertFalse(uploader.importing)
+            self.assertEqual(len(self.store.uploaded_files), 1)
+
+    def test_retry_only_failed_upload_uses_current_options_and_waits_for_worker(self):
+        from test_engine_lifecycle import Service
+
+        service = Service()
+        with patch(
+            "src.stores.translation_store.get_translation_service", return_value=service
+        ):
+            store = TranslationStore()
+        with patch("src.stores.translation_store._translation_store", store):
+            window = MainWindow()
+            self.addCleanup(window.deleteLater)
+            window.resize(1000, 680)
+            window.show()
+            for name in ("success", "failed", "pending"):
+                store.add_uploaded_file(
+                    UploadedFile(name, name + ".pdf", f"/tmp/{name}.pdf", 1)
+                )
+            actions = window.action_buttons
+            actions.start_button.click()
+            service.translation_finished.emit(
+                {"monoPdfPath": "/tmp/success.zh.mono.pdf"}
+            )
+            service.worker_finished.emit()
+            service.error_occurred.emit("offline")
+            self.assertFalse(actions.retry_button.isVisible())
+            service.worker_finished.emit()
+            self.app.processEvents()
+            self.assertIn("failed.pdf", store.stage)
+            self.assertTrue(actions.retry_button.isVisible())
+            self.assertIn("2", actions.start_button.text())
+            for button in (actions.retry_button, actions.start_button):
+                self.assertEqual(button.visibleRegion().boundingRect(), button.rect())
+            window.sidebar.pages_input.setText("0")
+            self.assertFalse(actions.retry_button.isEnabled())
+            window.sidebar.pages_input.setText("3")
+            actions.retry_button.click()
+            self.assertFalse(actions.retry_button.isVisible())
+            requests = [c.args[0] for c in service.start_translation.call_args_list]
+            self.assertEqual(
+                [Path(r.input_file).stem for r in requests],
+                ["success", "failed", "failed"],
+            )
+            self.assertEqual(requests[-1].pages, "3")
+            service.translation_finished.emit(
+                {"monoPdfPath": "/tmp/failed.zh.mono.pdf"}
+            )
+            service.worker_finished.emit()
+            self.assertEqual([f.id for f in store.uploaded_files], ["pending"])
+            self.assertEqual(len(store.result_files), 2)
+            self.assertFalse(actions.retry_button.isVisible())
+            self.assertFalse(window.header.results_button.isChecked())
+            self.assertEqual(service.start_translation.call_count, 3)
+
     def test_primary_action_stays_visible_at_minimum_size(self):
         self.window.resize(1000, 680)
         self.window.show()
@@ -66,6 +194,28 @@ class WorkspaceTests(unittest.TestCase):
             self.bar.pages_input.setText(" -3，5 – 8,10- ")
             self.actions.start_button.click()
             self.assertEqual(start.call_args.args[0][0].pages, "-3,5-8,10-")
+
+    def test_pasted_page_numbers_are_normalized_before_start(self):
+        with patch.object(self.store, "start_batch") as start:
+            for invalid in ("０", "８−３", "１、、２", "①", "２³"):
+                self.bar.pages_input.setText(invalid)
+                self.assertFalse(self.actions.start_button.isEnabled(), invalid)
+            self.bar.pages_input.setText("１ − ５、８，１０－")
+            self.actions.start_button.click()
+            start.assert_called_once()
+            self.assertEqual(start.call_args.args[0][0].pages, "1-5,8,10-")
+
+    @patch("src.ui.widgets.app_sidebar.QMessageBox.warning")
+    @patch("src.ui.widgets.app_sidebar.select_files")
+    def test_ambiguous_csv_path_keeps_previous_selection(self, choose, warning):
+        choose.return_value = ["a.csv", "b.csv"]
+        self.bar.glossary_button.click()
+        warning.assert_not_called()
+        choose.return_value = ["ok.csv", "a,b/terms.csv"]
+        self.bar.glossary_button.click()
+        warning.assert_called_once()
+        self.assertIn("逗号", warning.call_args.args[2])
+        self.assertEqual(self.bar.get_config().glossary_files, "a.csv,b.csv")
 
     def test_clearing_glossaries_overrides_default_for_one_task(self):
         self.bar.glossary_input.clear()

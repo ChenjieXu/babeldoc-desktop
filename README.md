@@ -34,7 +34,7 @@ BabelDOC Desktop 是一款基于 [BabelDOC](https://github.com/funstory-ai/Babel
 
 需要离线阅读时，下载同页的 `manual.zip` 结尾的压缩包，完整解压并打开 `manual/index.html`。
 
-请用同一版本中的 `SHA256SUMS.txt` [校验下载文件](https://babeldoc.xiaolaohu.space/getting-started/)。macOS 包采用临时签名，未经 Apple 公证。Windows 包未使用 Authenticode 签名。本文对应当前源码，具体下载版本请核对[变更记录](CHANGELOG.md)。
+请用同一版本中的 `SHA256SUMS.txt` [校验下载文件](https://babeldoc.xiaolaohu.space/getting-started/)。macOS 包采用临时签名，未经 Apple 公证。Windows 包未使用 Authenticode 签名。即使文件校验一致，系统仍可能阻止启动。请遵守设备策略，按[安装指南](docs/getting-started.md)选择获准的安装方式。升级前先[备份设置并保留旧版](docs/upgrading.md)。本文对应当前源码，具体下载版本请核对[变更记录](CHANGELOG.md)。
 
 ## 用两页样例试译一页
 
@@ -50,6 +50,7 @@ BabelDOC Desktop 是一款基于 [BabelDOC](https://github.com/funstory-ai/Babel
 
 ![预览第二页并将页码应用到队列](docs/assets/preview.png)
 ![按名称、目录或类型在本次会话中查找译文](docs/assets/results.png)
+![批量翻译暂停后，可仅重试失败文档或继续翻译整个队列](docs/assets/retry.png)
 ![深色主题下的空工作台](docs/assets/workspace-dark.png)
 
 </details>
@@ -59,7 +60,7 @@ BabelDOC Desktop 是一款基于 [BabelDOC](https://github.com/funstory-ai/Babel
 - **页码共用。** `1-5, 8` 表示第 1 至 5 页和第 8 页。若各份报告正文从不同页开始，请分批处理。
 - **选择阅读方式。** 可左右并排或按页交替，调整原文、译文的先后顺序，也能同时生成单语版。
 - **保护旧文件。** 默认在各自源文件旁保存。不同目录的同名 PDF 集中导出时可能重名，应用会阻止冲突。已有输出文件须确认后才会继续。
-- **中断后重试。** 已完成文件退出待办队列，失败或取消后可重新开始其余文档。退出程序前请记下保存位置，结果列表仅保留本次会话。
+- **只重试一份。** 批次遇错会暂停。修正设置后选择 **仅重试失败项**，其余文档保持待处理。选择 **翻译队列** 才会连同其余文档一起提交。重试可能再次计费。退出程序前请记下保存位置，结果列表仅保留本次会话。
 
 [完整翻译流程](https://babeldoc.xiaolaohu.space/translation/) · [设置保留规则](https://babeldoc.xiaolaohu.space/configuration/) · [排查失败与恢复](https://babeldoc.xiaolaohu.space/troubleshooting/) · [从旧版本升级](https://babeldoc.xiaolaohu.space/upgrading/)
 

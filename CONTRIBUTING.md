@@ -42,5 +42,5 @@ uv pip check
 
 - 一个 PR 聚焦一个使用场景，说明原有问题、改动原因、如何验证和未验证的平台。
 - 不提交真实文档、翻译产物、设置、运行日志、构建缓存或密钥。请在提交前检查 `git diff --cached`。
-- CI 会在 Linux、macOS、Windows 上执行回归测试，并在项目目录之外验证安装后的 Wheel 和子进程启动。Python 3.10 运行安装与启动检查。
+- CI 会在 Linux、macOS、Windows 上执行回归测试，并在项目目录之外验证安装后的 Wheel 和子进程启动。Python 3.10 也运行离线回归，只跳过需要标准库 tomllib 的元数据检查。
 - 发布步骤和签名说明见[维护者指南](docs/RELEASING.md)。普通贡献无需创建版本标签。

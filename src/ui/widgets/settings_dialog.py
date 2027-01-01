@@ -182,8 +182,11 @@ class SettingsDialog(QDialog):
                 for model in provider.models
             ]
             if committed.providers.selected_model_id not in model_ids:
+                # First-time setup can activate a single newly added model.
+                # Never silently replace a missing or deleted destination.
+                first_setup = not self.committed_settings_store.get_all_models()
                 committed.providers.selected_model_id = (
-                    model_ids[0] if model_ids else ""
+                    model_ids[0] if first_setup and len(model_ids) == 1 else ""
                 )
             self.committed_settings_store.replace_settings(committed)
         except Exception as exc:

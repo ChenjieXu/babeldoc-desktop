@@ -22,7 +22,22 @@ Download the archive for your computer and `SHA256SUMS.txt` from the [same relea
 
 For the offline Chinese manual and examples, extract the archive ending in `manual.zip` and open `manual/index.html`.
 
-The macOS builds carry ad hoc signatures and have not been notarized by Apple. Windows builds have no Authenticode signature. Follow your operating system’s policy for downloaded software. Check the [changelog](CHANGELOG.md) for differences between releases and the current checkout.
+The macOS builds carry ad hoc signatures and have not been notarized by Apple. Windows builds have no Authenticode signature. Your computer may block the app even when the checksum matches. Follow your device policy. If desktop builds are restricted, check with your administrator before choosing another installation method.
+
+Before upgrading, quit all instances and keep your previous installer. Back up `~/.config/babeldoc-desktop/settings.json` on macOS or Linux, or `%APPDATA%\babeldoc-desktop\settings.json` on Windows, in a private location. The fallback folder is `~/.babeldoc-desktop/`. To roll back, close both versions, preserve the newer settings separately and restore a copy of your original backup. A file named `settings.json.bak` may contain damaged data and plaintext credentials. Check the [changelog](CHANGELOG.md) for differences between releases and the current checkout.
+
+### Install the published Python wheel
+
+For a Python installation, download the wheel from the [v0.4.0 release](https://github.com/ChenjieXu/babeldoc-desktop/releases/tag/v0.4.0) and verify its checksum. From a new directory containing the wheel, run these commands on macOS or Linux with [uv](https://docs.astral.sh/uv/). The first installation downloads dependencies.
+
+```sh
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python ./babeldoc_desktop-0.4.0-py3-none-any.whl
+uv pip check --python .venv/bin/python
+.venv/bin/babeldoc-desktop
+```
+
+On Windows, use `.venv\Scripts\python.exe` and launch `.\.venv\Scripts\babeldoc-desktop.exe` in PowerShell. Separate environments share the same user settings. For reproducible dependencies, use the matching source tag and its lockfile.
 
 ## Translate one page
 
@@ -37,11 +52,12 @@ Download the [fictional river survey](https://babeldoc.xiaolaohu.space/assets/fi
 <summary>See the page picker and results</summary>
 
 ![Choose the second page of the survey](docs/assets/preview.png)
+![Retry just the failed report or run both queued PDFs](docs/assets/retry.png)
 ![Search the current session and open a file or its folder](docs/assets/results.png)
 
 </details>
 
-A page range like `1-5, 8` covers pages 1 through 5 and page 8. Files are saved next to each input by default. If several files would produce the same output, split the batch or use separate directories. Existing files require confirmation. Completed files leave the queue. If a job fails or you cancel, restart the unfinished documents. The result list lasts for the current session only.
+A page range like `1-5, 8` covers pages 1 through 5 and page 8. Files are saved next to each input by default. If several files would produce the same output, split the batch or use separate directories. Existing files require confirmation. Completed files leave the queue. On failure, **仅重试失败项** retries just the failed PDF with your current settings. **翻译队列** submits it along with all waiting files. A retry may incur new charges. After cancellation, check the output folder before restarting. Updates are manual. Keep your previous installer and back up settings before replacing it. The result list lasts for the current session only.
 
 ## Privacy
 

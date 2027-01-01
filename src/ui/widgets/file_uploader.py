@@ -1,9 +1,11 @@
 """PDF upload and queue widget."""
 
 from typing import List
+from weakref import WeakSet
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
+    QCloseEvent,
     QDragEnterEvent,
     QDragLeaveEvent,
     QDropEvent,
@@ -11,6 +13,7 @@ from PySide6.QtGui import (
     QMouseEvent,
 )
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QBoxLayout,
     QFrame,
     QHBoxLayout,
@@ -23,7 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.models.translation import UploadedFile
-from src.services.document_queue import collect_pdfs
+from src.services.document_queue import PdfCheck
 from src.stores.translation_store import get_translation_store
 from src.ui.styles import icon
 from src.ui.widgets.file_name import FileNameLabel
@@ -79,10 +82,16 @@ class FileUploader(QWidget):
 
     files_changed = Signal()
     page_chosen = Signal(int)
+    importing_changed = Signal(bool)
 
     def __init__(self):
         super().__init__()
         self.translation_store = get_translation_store()
+        self._check: PdfCheck | None = None
+        self._cancelled_checks: WeakSet[PdfCheck] = WeakSet()
+        self._poll = QTimer(self)
+        self._poll.setInterval(16)
+        self._poll.timeout.connect(self._finish_check)
         self.setup_ui()
         self.setup_connections()
         self.update_file_list()
@@ -104,6 +113,8 @@ class FileUploader(QWidget):
         self.file_list = QListWidget()
         self.file_list.setObjectName("file_queue")
         self.file_list.setSpacing(6)
+        self.file_list.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerItem)
+        self.file_list.verticalScrollBar().valueChanged.connect(self._visible_rows)
         self.file_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
         self.file_list.setHorizontalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff
@@ -142,6 +153,11 @@ class FileUploader(QWidget):
         self.clear_button.clicked.connect(self._clear_queue)
         self.drop_layout.addWidget(self.clear_button, 0, Qt.AlignmentFlag.AlignCenter)
 
+        self.cancel_button = QPushButton("取消添加")
+        self.cancel_button.setObjectName("file_remove_button")
+        self.cancel_button.clicked.connect(self.cancel_import)
+        self.drop_layout.addWidget(self.cancel_button, 0, Qt.AlignmentFlag.AlignCenter)
+
         area.clicked.connect(self._choose_files)
         area.files_dropped.connect(self._add_files)
         return area
@@ -154,33 +170,90 @@ class FileUploader(QWidget):
         self._set_running(self.translation_store.is_running)
 
     def _set_running(self, running: bool) -> None:
+        if running:
+            self.cancel_import()
         self.upload_area.setDisabled(running)
         for button in self.file_list.findChildren(QPushButton):
             button.setDisabled(running)
-        self.browse_button.setVisible(not running)
-        self.clear_button.setVisible(
-            not running and bool(self.translation_store.uploaded_files)
-        )
+        self._update_drop_area()
         if running:
             self.notice.hide()
 
     def _clear_queue(self) -> None:
-        if not self.translation_store.is_running:
+        if not self.translation_store.is_running and not self.importing:
             self.translation_store.clear_uploaded_files()
 
     def _choose_files(self) -> None:
-        if self.translation_store.is_running:
+        if self.translation_store.is_running or self.importing:
             return
         files = select_files(self, "PDF Files (*.pdf)", multiple=True)
         if files:
             self._add_files(files)
 
+    @property
+    def importing(self) -> bool:
+        return self._check is not None
+
     def _add_files(self, file_paths: List[str]) -> None:
-        if self.translation_store.is_running:
+        if not file_paths or self.translation_store.is_running or self.importing:
             return
-        accepted, reasons, details = collect_pdfs(
+        # Permit a retry while one cancelled read is stuck in the OS, but
+        # don't accumulate an unbounded number of blocked reader threads.
+        if sum(job.is_alive() for job in self._cancelled_checks) >= 2:
+            self._check_failed("先前的文件读取仍未结束，请稍后重试。")
+            return
+        check = PdfCheck(
             file_paths, self.translation_store.uploaded_files, MAX_FILE_SIZE
         )
+        try:
+            check.start()
+        except RuntimeError:
+            self._check_failed()
+            return
+        self._check = check
+        self.notice.hide()
+        self._poll.start()
+        self._update_drop_area()
+        self.importing_changed.emit(True)
+
+    def cancel_import(self) -> None:
+        check = self._check
+        if check is not None:
+            # A blocked read can still finish, but its result has no path to Qt.
+            check.cancelled.set()
+            self._cancelled_checks.add(check)
+            self._end_check()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        self.cancel_import()
+        super().closeEvent(event)
+
+    def _end_check(self) -> None:
+        self._poll.stop()
+        self._check = None
+        self._update_drop_area()
+        self.importing_changed.emit(False)
+
+    def _check_failed(self, text: str = "文档检查失败，请重新添加。") -> None:
+        self.notice.setText(text)
+        self.notice.setToolTip("")
+        self.notice.show()
+
+    def _finish_check(self) -> None:
+        check = self._check
+        if check is None or check.is_alive():
+            return
+        self._end_check()
+        if (
+            self.translation_store.is_running
+            or self.importing
+            or self.translation_store.uploaded_files != check.existing
+        ):
+            return
+        if check.result is None:
+            self._check_failed()
+            return
+        accepted, reasons, details = check.result
         self.translation_store.add_uploaded_files(accepted)
         if details:
             summary = "、".join(
@@ -193,6 +266,7 @@ class FileUploader(QWidget):
             self.notice.show()
 
     def update_file_list(self) -> None:
+        self.cancel_import()  # The snapshot used for duplicate checks has changed.
         self.notice.hide()
         files = self.translation_store.uploaded_files
         self._update_drop_area()
@@ -215,9 +289,12 @@ class FileUploader(QWidget):
         self.content.setStretch(0, 0 if compact else 1)
         self.icon.setVisible(not compact)
         self.hint.setVisible(not compact)
-        self.clear_button.setVisible(
-            bool(files) and not self.translation_store.is_running
-        )
+        idle = not self.importing and not self.translation_store.is_running
+        self.upload_area.setAcceptDrops(idle)
+        self.browse_button.setVisible(idle)
+        self.clear_button.setVisible(idle and bool(files))
+        self.cancel_button.setVisible(self.importing)
+        self.file_list.setEnabled(not self.importing)
         self.upload_area.setMinimumHeight(0 if compact else 295)
         self.upload_area.setMaximumHeight(64 if compact else 16777215)
         self.upload_area.setProperty("compact", compact)
@@ -244,6 +321,8 @@ class FileUploader(QWidget):
             self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.title.setText("将 PDF 拖到这里")
             self.browse_button.setText(" 选择 PDF 文件")
+        if self._check is not None:
+            self.title.setText(f"正在检查 {len(self._check.paths)} 份文档…")
 
     def _sync_rows(self, files: list[UploadedFile]) -> None:
         # The store only appends or removes. Keep unchanged widgets and their focus.
@@ -256,12 +335,27 @@ class FileUploader(QWidget):
             item.setData(Qt.ItemDataRole.UserRole, file.id)
             item.setSizeHint(QSize(0, 62))
             self.file_list.addItem(item)
-            self.file_list.setItemWidget(item, self._create_file_item(file))
 
         visible_rows = min(len(files), 4)
         self.file_list.setFixedHeight(
             visible_rows * (62 + 2 * self.file_list.spacing())
         )
+
+        self._visible_rows()
+
+    def _visible_rows(self) -> None:
+        # All items have the same height. Populate controls on demand for
+        # four visible rows and a small buffer, preserving existing widgets.
+        view = self.file_list
+        top = view.verticalScrollBar().value()
+        files = self.translation_store.uploaded_files
+        for index in range(max(0, top - 1), min(top + 6, view.count(), len(files))):
+            item = view.item(index)
+            if (
+                view.itemWidget(item) is None
+                and item.data(Qt.ItemDataRole.UserRole) == files[index].id
+            ):
+                view.setItemWidget(item, self._create_file_item(files[index]))
 
     def _create_file_item(self, file: UploadedFile) -> QFrame:
         item = QFrame()

@@ -129,6 +129,12 @@ class TranslationWorker(QThread):
         )
 
     def _redact(self, message: str) -> str:
+        source = self.request.input_file
+        if Path(source).is_absolute():
+            message = message.replace(
+                f"Failed to open file '{source}'.",
+                "无法打开 PDF，请检查文件是否完整、可读后重试。",
+            ).replace(source, Path(source).name)
         for value in sorted((self._api_key, self._term_api_key), key=len, reverse=True):
             if value:
                 message = message.replace(value, "[已隐藏]")

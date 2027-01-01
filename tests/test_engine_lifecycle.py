@@ -45,6 +45,68 @@ class BatchTests(unittest.TestCase):
         self.store.batch_stopped.connect(lambda: self.stops.append(True))
         self.files = [request(), request("b.pdf")]
 
+    def test_recovery_protects_pending_sources_and_previous_outputs(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "a.pdf"
+            pending = root / "a.zh.mono.pdf"
+            first = root / "previous.pdf"
+            translated = root / "previous.zh.mono.pdf"
+            for path in (first, source, pending, translated):
+                path.write_bytes(b"original")
+            for path in (first, source, pending):
+                self.store.add_uploaded_file(
+                    UploadedFile(path.name, path.name, str(path), 8)
+                )
+            self.store.start_batch(
+                [
+                    request(str(path), output_dir=str(root / "old"))
+                    for path in (first, source, pending)
+                ]
+            )
+            self.service.translation_finished.emit({"monoPdfPath": str(translated)})
+            self.service.worker_finished.emit()
+            self.service.error_occurred.emit("offline")
+            self.service.worker_finished.emit()
+            assert self.store.failed_upload is not None
+            self.assertEqual(self.store.failed_upload.name, "a.pdf")
+            self.assertEqual(self.store._requests, [])
+            retry = [request(str(source), output_dir=tmp)]
+            with self.assertRaises(ValueError):
+                self.store.start_batch(retry)
+            self.store.remove_uploaded_file(pending.name)
+            pending.unlink()
+            pending.hardlink_to(translated)
+            with self.assertRaises(ValueError):
+                self.store.start_batch(retry)
+            self.assertEqual(self.service.start_translation.call_count, 2)
+            self.assertEqual(translated.read_bytes(), b"original")
+
+    def test_failed_upload_is_bound_to_queue_identity_not_a_readded_path(self):
+        self.store.add_uploaded_file(UploadedFile("old", "a.pdf", "a.pdf", 10))
+        self.service.start_translation.side_effect = OSError("offline")
+        self.store.start_batch(self.files)
+        assert self.store.failed_upload is not None
+        self.assertEqual(self.store.failed_upload.id, "old")
+        self.store.remove_uploaded_file("old")
+        self.store.add_uploaded_file(UploadedFile("new", "a.pdf", "a.pdf", 10))
+        self.assertIsNone(self.store.failed_upload)
+
+    def test_cancelled_retry_still_offers_a_single_document_retry(self):
+        original = UploadedFile("first", "a.pdf", "a.pdf", 1)
+        self.store.add_uploaded_file(original)
+        self.store.start_batch(self.files)
+        self.service.error_occurred.emit("offline")
+        self.service.worker_finished.emit()
+        self.store.start_batch(self.files[:1])
+        self.store.cancel_batch()
+        self.service.worker_finished.emit()
+        self.assertEqual(self.store.failed_upload, original)
+        self.store.clear_uploaded_files()
+        self.assertIsNone(self.store.failed_upload)
+
     def test_batch_progress_is_monotonic_across_files_until_worker_exit(self):
         self.store.start_batch(self.files)
         self.service.progress_update.emit("OCR", 80, 8, 10)
@@ -187,6 +249,14 @@ class WorkerTests(unittest.TestCase):
         init.assert_not_called()
         self.assertIn("BABELDOC_TEST_MISSING", errors[0])
 
+    def test_open_error_does_not_reveal_the_input_directory(self):
+        source = str(Path.cwd() / "private-input" / "report.pdf")
+        worker = TranslationWorker(request(source))
+        error = worker._redact(f"Failed to open file '{source}'.")
+        self.assertIn("无法打开 PDF", error)
+        self.assertNotIn("private-input", error)
+        self.assertEqual(worker._redact(f"Loading {source}"), "Loading report.pdf")
+
     def test_event_stream_includes_stage_boundaries_and_filters_secrets(self):
         worker = TranslationWorker(request())
         errors, progress = [], []
@@ -305,6 +375,31 @@ class PinnedEngineContractTests(unittest.TestCase):
                 config.get_output_file_path("merged_no_watermark_dual.pdf"),
                 Path(root) / "merged_no_watermark_dual.pdf",
             )
+
+    def test_batch_rejects_hard_link_collisions_before_translation(self):
+        from tempfile import TemporaryDirectory
+
+        from src.services.translation_request_factory import validate_batch_destinations
+
+        with TemporaryDirectory() as root:
+            source = Path(root) / "a.pdf"
+            source.write_bytes(b"source")
+            mono = Path(root) / "a.zh.mono.pdf"
+            dual = Path(root) / "a.zh.dual.pdf"
+            batch = [request(str(source), output_dir=root, output_dual=True)]
+            try:
+                os.link(source, mono)
+            except OSError as exc:
+                self.skipTest(f"Hard links unavailable: {exc}")
+            with self.assertRaisesRegex(ValueError, "源文件"):
+                validate_batch_destinations(batch)
+            mono.unlink()
+            mono.write_bytes(b"existing")
+            self.assertEqual(validate_batch_destinations(batch), [mono])
+            os.link(mono, dual)
+            with self.assertRaisesRegex(ValueError, "同一"):
+                validate_batch_destinations(batch)
+            self.assertEqual(source.read_bytes(), b"source")
 
     def test_output_cannot_overwrite_another_input(self):
         from src.services.translation_request_factory import validate_batch_destinations

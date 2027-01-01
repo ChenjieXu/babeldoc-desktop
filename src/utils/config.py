@@ -2,11 +2,13 @@
 配置管理工具
 """
 
+import hashlib
 import json
 import os
 import logging
 import tempfile
 import types
+from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
 from typing import Dict, Any, Literal, Optional, Union, get_args, get_origin
@@ -64,38 +66,89 @@ def get_settings_path() -> Path:
     return get_config_dir() / "settings.json"
 
 
+# The path matters when a previously unavailable main directory becomes writable.
+SettingsRevision = tuple[Path, bytes | None]
+
+
+@contextmanager
+def _locked_settings(path: Path, expected: SettingsRevision | None):
+    """Serialize cooperating writers and reject edits based on an old snapshot."""
+    from PySide6.QtCore import QLockFile
+
+    lock = QLockFile(str(path) + ".lock")
+    if not lock.tryLock(0):
+        raise OSError("无法锁定设置文件，请检查目录权限或稍后重试。")
+    try:
+        if expected is not None:
+            try:
+                actual = hashlib.sha256(path.read_bytes()).digest()
+            except FileNotFoundError:
+                actual = None
+            if expected != (path, actual):
+                raise OSError("设置文件已发生变化。请退出其他实例，重新启动后再编辑。")
+        yield
+    finally:
+        lock.unlock()
+
+
+def _sync_directory(directory: Path) -> None:
+    """Best effort after rename. A completed replacement cannot be rolled back."""
+    if os.name != "posix":
+        return
+    try:
+        descriptor = os.open(directory, os.O_RDONLY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+    except OSError:
+        logger.warning("设置已更新，但文件系统未确认配置目录已同步。")
+
+
 def load_settings() -> Dict[str, Any]:
-    """Recover corrupt JSON without treating a read failure as a fresh install."""
+    return load_settings_snapshot()[0]
+
+
+def load_settings_snapshot() -> tuple[Dict[str, Any], SettingsRevision, Path | None]:
+    """Keep the revision of the bytes actually parsed, not a subsequent read."""
     path = get_settings_path()
     try:
-        with open(path, "r", encoding="utf-8-sig") as stream:
+        with open(path, "rb") as stream:
             _restrict_permissions(path, 0o600)
-            data = json.load(stream)
-        if isinstance(data, dict):
-            return data
+            raw = stream.read()
     except FileNotFoundError:
-        return settings_to_dict(create_default_settings())
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        pass
+        return settings_to_dict(create_default_settings()), (path, None), None
     except OSError as exc:
         raise OSError(f"无法读取设置，请检查文件权限。原文件保留在 {path}") from exc
 
-    # Never overwrite a previous recovery copy.
-    backup = path.with_suffix(".json.bak")
-    if backup.exists():
-        backup = path.with_suffix(f".json.bak.{uuid4().hex}")
+    revision = (path, hashlib.sha256(raw).digest())
     try:
-        path.rename(backup)
-    except OSError as exc:
-        raise OSError(
-            f"无法备份损坏的设置，请检查目录权限。原文件保留在 {path}"
-        ) from exc
+        data = json.loads(raw.decode("utf-8-sig"))
+        if isinstance(data, dict):
+            return data, revision, None
+    except (ValueError, RecursionError):
+        pass
+
+    # Do not move a newly restored file if another writer won the race.
+    with _locked_settings(path, revision):
+        backup = path.with_suffix(".json.bak")
+        if backup.exists() or backup.is_symlink():
+            backup = path.with_suffix(f".json.bak.{uuid4().hex}")
+        try:
+            path.rename(backup)
+        except OSError as exc:
+            raise OSError(
+                f"无法备份损坏的设置，请检查目录权限。原文件保留在 {path}"
+            ) from exc
+        _sync_directory(path.parent)
     logger.warning("已备份损坏的配置文件到 %s，将使用默认设置", backup)
-    return settings_to_dict(create_default_settings())
+    return settings_to_dict(create_default_settings()), (path, None), backup
 
 
-def save_settings(settings: Dict[str, Any]):
-    """保存设置（原子写入）"""
+def save_settings(
+    settings: Dict[str, Any], *, expected: SettingsRevision | None = None
+) -> SettingsRevision:
+    """Write the exact bytes used for the next optimistic revision check."""
     settings_path = get_settings_path()
     config_dir = settings_path.parent
     temp_path: Optional[Path] = None
@@ -103,10 +156,10 @@ def save_settings(settings: Dict[str, Any]):
     try:
         config_dir.mkdir(parents=True, exist_ok=True)
         _restrict_permissions(config_dir, 0o700)
+        raw = json.dumps(settings, indent=2, ensure_ascii=False).encode("utf-8")
 
         with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
+            mode="wb",
             dir=config_dir,
             prefix=f".{settings_path.name}.",
             suffix=".tmp",
@@ -115,13 +168,16 @@ def save_settings(settings: Dict[str, Any]):
             temp_path = Path(file_handle.name)
             if os.name == "posix":
                 os.fchmod(file_handle.fileno(), 0o600)
-            json.dump(settings, file_handle, indent=2, ensure_ascii=False)
+            file_handle.write(raw)
             file_handle.flush()
             os.fsync(file_handle.fileno())
 
-        os.replace(temp_path, settings_path)
-        temp_path = None
-        _restrict_permissions(settings_path, 0o600)
+        with _locked_settings(settings_path, expected):
+            os.replace(temp_path, settings_path)
+            temp_path = None
+            _restrict_permissions(settings_path, 0o600)
+            _sync_directory(config_dir)
+        return settings_path, hashlib.sha256(raw).digest()
     except Exception:
         logger.exception("保存配置文件失败: %s", settings_path)
         raise

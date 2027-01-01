@@ -1,4 +1,4 @@
-import tomllib
+import sys
 import unittest
 from pathlib import Path
 
@@ -9,7 +9,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 class ReleaseConfigurationTests(unittest.TestCase):
+    @unittest.skipIf(sys.version_info < (3, 11), "tomllib requires Python 3.11")
     def test_release_version_is_consistent_across_metadata(self):
+        import tomllib
+
         with (PROJECT_ROOT / "pyproject.toml").open("rb") as file_handle:
             project_version = tomllib.load(file_handle)["project"]["version"]
 
@@ -23,7 +26,10 @@ class ReleaseConfigurationTests(unittest.TestCase):
             (PROJECT_ROOT / "CHANGELOG.md").read_text(),
         )
 
+    @unittest.skipIf(sys.version_info < (3, 11), "tomllib requires Python 3.11")
     def test_ci_matches_supported_python_versions(self):
+        import tomllib
+
         # RapidOCR 1.4.4 rejects Python 3.13 during the installed-wheel check.
         with (PROJECT_ROOT / "pyproject.toml").open("rb") as stream:
             requirement = tomllib.load(stream)["project"]["requires-python"]
@@ -81,7 +87,10 @@ class ReleaseConfigurationTests(unittest.TestCase):
         self.assertIn("actions/deploy-pages@", deploy)
         self.assertNotIn("actions/checkout@", deploy)
 
+    @unittest.skipIf(sys.version_info < (3, 11), "tomllib requires Python 3.11")
     def test_public_links_use_the_custom_domain(self):
+        import tomllib
+
         url = "https://babeldoc.xiaolaohu.space/"
         mkdocs = (PROJECT_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
         self.assertIn(f"site_url: {url}", mkdocs.splitlines())
