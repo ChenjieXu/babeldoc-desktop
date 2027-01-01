@@ -4,6 +4,10 @@ All notable changes to BabelDOC Desktop are documented here.
 
 ## [Unreleased]
 
+- Check PDFs in the background, support cancelling an import before it reaches the queue, and create row controls as users scroll.
+- Keep an unrecognized model selection unset until the user chooses a destination. Show the recovery filename if damaged settings are moved aside.
+- Check for external edits before saving, serialize desktop writers, and request a directory sync after replacing settings on POSIX.
+
 - Accept full-width page numbers and warn before selecting glossary paths containing commas.
 - Reject output paths that are hard links to inputs or other outputs before starting a batch.
 - Run offline tests on Python 3.10 and verify the complete release manifest in branch rehearsals and tagged builds.

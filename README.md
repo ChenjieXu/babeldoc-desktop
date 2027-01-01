@@ -34,7 +34,7 @@ BabelDOC Desktop 是一款基于 [BabelDOC](https://github.com/funstory-ai/Babel
 
 需要离线阅读时，下载同页的 `manual.zip` 结尾的压缩包，完整解压并打开 `manual/index.html`。
 
-请用同一版本中的 `SHA256SUMS.txt` [校验下载文件](https://babeldoc.xiaolaohu.space/getting-started/)。macOS 包采用临时签名，未经 Apple 公证。Windows 包未使用 Authenticode 签名。本文对应当前源码，具体下载版本请核对[变更记录](CHANGELOG.md)。
+请用同一版本中的 `SHA256SUMS.txt` [校验下载文件](https://babeldoc.xiaolaohu.space/getting-started/)。macOS 包采用临时签名，未经 Apple 公证。Windows 包未使用 Authenticode 签名。即使文件校验一致，系统仍可能阻止启动。请遵守设备策略，按[安装指南](docs/getting-started.md)选择获准的安装方式。升级前先[备份设置并保留旧版](docs/upgrading.md)。本文对应当前源码，具体下载版本请核对[变更记录](CHANGELOG.md)。
 
 ## 用两页样例试译一页
 

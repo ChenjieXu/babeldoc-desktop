@@ -90,6 +90,16 @@ class ModelEditorTests(unittest.TestCase):
         self.assertEqual(self.store.get_selected_model(), committed)
         self.assertEqual(committed.display_name, "new-model")
 
+    def test_unrelated_apply_does_not_choose_a_fallback_endpoint(self):
+        self.providers[0].models.append(ModelConfig("one", "One", "one", ""))
+        with patch(
+            "src.ui.widgets.settings_dialog.get_settings_store", return_value=self.store
+        ):
+            dialog = SettingsDialog()
+        dialog.translation_tab.qps_spin.setValue(6)
+        self.assertTrue(dialog._on_apply())
+        self.assertIsNone(self.store.get_selected_model())
+
     def test_delete_then_apply_does_not_recreate_model(self):
         self.providers[0].models.append(ModelConfig("id", "Custom", "custom", "test"))
         tab = ProviderTab(self.store)

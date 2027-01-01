@@ -113,6 +113,106 @@ class FileIntegrityTests(unittest.TestCase):
         location.start()
         self.addCleanup(location.stop)
 
+    def test_external_edits_and_deletions_are_not_overwritten(self):
+        for replacement in (b'{"new":8}', b"{", None):
+            with self.subTest(replacement=replacement):
+                self.path.write_bytes(b'{"old":1}')
+                service = SettingsService()
+                original = deepcopy(service.load())
+                if replacement is None:
+                    self.path.unlink()
+                else:
+                    self.path.write_bytes(replacement)
+                with self.assertRaisesRegex(OSError, "重新启动"):
+                    service.update_translation_settings(qps=8)
+                self.assertEqual(service.get_settings(), original)
+                if replacement is None:
+                    self.assertFalse(self.path.exists())
+                else:
+                    self.assertEqual(self.path.read_bytes(), replacement)
+                self.assertFalse(list(self.path.parent.glob("*.tmp")))
+
+    def test_only_current_instance_can_update_settings_twice(self):
+        first, second = SettingsService(), SettingsService()
+        first.load()
+        second.load()
+        first.update_translation_settings(qps=5)
+        first.update_translation_settings(qps=9)
+        with self.assertRaisesRegex(OSError, "重新启动"):
+            second.update_translation_settings(qps=6)
+        self.assertEqual(SettingsService().load().translation.qps, 9)
+
+    def test_busy_settings_lock_protects_previous_writer(self):
+        from PySide6.QtCore import QLockFile
+
+        self.path.write_bytes(b"{}")
+        service = SettingsService()
+        service.load()
+        lock = QLockFile(str(self.path) + ".lock")
+        self.assertTrue(lock.tryLock(0))
+        try:
+            with self.assertRaisesRegex(OSError, "稍后重试"):
+                service.update_translation_settings(qps=7)
+            self.assertEqual(self.path.read_bytes(), b"{}")
+        finally:
+            lock.unlock()
+        service.update_translation_settings(qps=7)
+        self.assertEqual(SettingsService().load().translation.qps, 7)
+
+    def test_recovered_defaults_do_not_replace_manually_restored_settings(self):
+        self.path.write_bytes(b'{"apiKey":"mock-private"')
+        service = SettingsService()
+        service.load()
+        self.assertEqual(service.recovery_backup, self.path.with_suffix(".json.bak"))
+        self.path.write_bytes(b'{"translation":{"qps":7}}')
+        with self.assertRaisesRegex(OSError, "重新启动"):
+            service.update_translation_settings(qps=6)
+        self.assertEqual(SettingsService().load().translation.qps, 7)
+        self.assertEqual(
+            self.path.with_suffix(".json.bak").read_bytes(), b'{"apiKey":"mock-private"'
+        )
+
+    def test_recovery_does_not_move_a_concurrent_restoration(self):
+        self.path.write_bytes(b"{")
+        replacement = b'{"translation":{"qps":7}}'
+
+        def restore_then_fail(_text):
+            self.path.write_bytes(replacement)
+            raise ValueError
+
+        with patch("src.utils.config.json.loads", side_effect=restore_then_fail):
+            with self.assertRaisesRegex(OSError, "重新启动"):
+                config.load_settings()
+        self.assertEqual(self.path.read_bytes(), replacement)
+        self.assertFalse(self.path.with_suffix(".json.bak").exists())
+
+    def test_file_sync_failure_preserves_original_and_allows_retry(self):
+        self.path.write_bytes(b"{}")
+        service = SettingsService()
+        service.load()
+        with (
+            patch("src.utils.config.os.fsync", side_effect=OSError),
+            self.assertLogs("src.utils.config", level="ERROR"),
+        ):
+            with self.assertRaises(OSError):
+                service.update_translation_settings(qps=9)
+        self.assertEqual(self.path.read_bytes(), b"{}")
+        self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+        service.update_translation_settings(qps=9)
+        self.assertEqual(SettingsService().load().translation.qps, 9)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX directory synchronization")
+    def test_directory_sync_failure_after_replace_does_not_undo_commit(self):
+        service = SettingsService()
+        service.load()
+        with (
+            patch("src.utils.config.os.fsync", side_effect=[None, OSError]),
+            self.assertLogs("src.utils.config", level="WARNING"),
+        ):
+            service.update_translation_settings(qps=7)
+        self.assertEqual(service.get_settings().translation.qps, 7)
+        self.assertEqual(SettingsService().load().translation.qps, 7)
+
     def test_invalid_files_keep_previous_backups(self):
         first = self.path.with_suffix(".json.bak")
         for data in (b"{", b"\xff\xfe", b"[]"):

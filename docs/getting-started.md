@@ -33,9 +33,33 @@ Get-FileHash -Algorithm SHA256 -Path .\BabelDOC-v*-windows-x64.zip
 sha256sum BabelDOC-v*-linux-x64.tar.gz
 ```
 
-当前构建流程使用 macOS 临时签名，尚未配置 Apple 公证或 Windows Authenticode 签名。校验值可用于检查下载内容是否一致。若系统提示来源未知，请确认发布仓库和下载版本，遵守设备的安装策略。
+当前构建流程使用 macOS 临时签名，尚未配置 Apple 公证或 Windows Authenticode 签名。校验值可用于检查下载内容是否一致。即使校验一致，macOS 的 Gatekeeper 或 Windows 的应用控制策略也可能拒绝启动。若系统阻止运行，先停止安装，向管理员确认允许使用的版本和安装渠道。不要关闭系统保护。升级时先[备份设置并保留旧版](upgrading.md)。
 
 使用离线手册时，下载同一版本的 `manual.zip` 结尾的压缩包，解压后打开 `manual/index.html`。保留整个文件夹即可在本机浏览截图和示例。外部链接需要网络。
+
+## 在独立 Python 环境中安装发行版
+
+已获准使用 Python 的用户可以用 [uv](https://docs.astral.sh/uv/) 安装 GitHub Release 中的 Wheel。以下以 **v0.3.0** 为例。先将 `babeldoc_desktop-0.3.0-py3-none-any.whl` 下载到一个新目录，按上面的办法核对同名文件的校验值，再在该目录打开终端。安装时需要联网下载依赖。启动时需要图形环境。
+
+**macOS 或 Linux**
+
+```sh
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python ./babeldoc_desktop-0.3.0-py3-none-any.whl
+uv pip check --python .venv/bin/python
+.venv/bin/babeldoc-desktop
+```
+
+**Windows PowerShell**
+
+```powershell
+uv venv --python 3.12 .venv
+uv pip install --python .venv\Scripts\python.exe .\babeldoc_desktop-0.3.0-py3-none-any.whl
+uv pip check --python .venv\Scripts\python.exe
+.\.venv\Scripts\babeldoc-desktop.exe
+```
+
+以后启动只需运行对应的最后一行。更新版本时请使用另一目录，并将 Wheel 文件名替换成对应版本。独立环境隔离 Python 依赖，仍会使用同一系统用户的[设置和缓存](security.md)。若需与发布构建使用相同的依赖版本，按下节步骤检出对应标签并使用该版本的 `uv.lock`。
 
 ## 从源码运行
 

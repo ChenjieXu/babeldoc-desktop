@@ -84,7 +84,11 @@ class ActionButtons(QWidget):
         elif error:
             summary = error
         elif not has_model:
-            summary = "请先配置翻译模型"
+            summary = (
+                "请先选择翻译模型"
+                if self.settings_store.get_all_models()
+                else "请先配置翻译模型"
+            )
         elif not has_files:
             summary = "添加 PDF 后即可开始翻译"
         else:

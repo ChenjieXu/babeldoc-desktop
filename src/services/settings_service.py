@@ -4,11 +4,13 @@
 
 from copy import deepcopy
 from dataclasses import replace
+from pathlib import Path
 from threading import Lock
 from typing import Optional, List, Dict, Any
 from src.models.settings import Settings, Provider, ModelConfig, create_default_settings
 from src.utils.config import (
-    load_settings,
+    SettingsRevision,
+    load_settings_snapshot,
     save_settings,
     dict_to_settings,
     settings_to_dict,
@@ -23,11 +25,13 @@ class SettingsService:
     ):
         self._settings = initial_settings
         self._persist = persist
+        self._revision: SettingsRevision | None = None
+        self.recovery_backup: Path | None = None
 
     def load(self) -> Settings:
         """加载设置"""
         if self._settings is None:
-            data = load_settings()
+            data, self._revision, self.recovery_backup = load_settings_snapshot()
             self._settings = dict_to_settings(data)
         return self._settings
 
@@ -35,7 +39,7 @@ class SettingsService:
         """保存设置"""
         if self._persist:
             data = settings_to_dict(settings)
-            save_settings(data)
+            self._revision = save_settings(data, expected=self._revision)
         self._settings = settings
 
     def reset_to_default(self) -> Settings:

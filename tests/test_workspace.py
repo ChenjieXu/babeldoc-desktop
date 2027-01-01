@@ -46,6 +46,81 @@ class WorkspaceTests(unittest.TestCase):
             UploadedFile("id", "test.pdf", "/tmp/test.pdf", 200)
         )
 
+    def test_missing_model_selection_never_rewrites_configuration_on_startup(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as root:
+            location = Path(root) / "settings.json"
+            raw = (
+                b'{"providers":{"selectedModelId":"gone","providers":'
+                b'[{"id":"openai","models":[{"id":"m","modelName":"demo"}]}]},'
+                b'"future":{"retain":true}}'
+            )
+            location.write_bytes(raw)
+            store = SettingsStore(SettingsService())
+            with (
+                patch("src.stores.settings_store._settings_store", store),
+                patch("src.utils.config.get_settings_path", return_value=location),
+            ):
+                other = MainWindow()
+                self.addCleanup(other.deleteLater)
+                self.assertEqual(location.read_bytes(), raw)
+                self.assertIsNone(store.get_selected_model())
+                combo = other.sidebar.model_combo
+                self.assertEqual(combo.currentIndex(), -1)
+                self.assertFalse(other.action_buttons.start_button.isEnabled())
+                self.assertEqual(other.header.status.text(), "待选择模型")
+                combo.setCurrentIndex(0)
+                self.assertIn("待翻译", other.header.status.text())
+                self.assertEqual(store.get_settings().providers.selected_model_id, "m")
+                self.assertTrue(other.action_buttons.start_button.isEnabled())
+
+    def test_corrupt_configuration_reports_only_the_recovery_filename(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as root:
+            location = Path(root) / "settings.json"
+            location.write_bytes(b'{"apiKey":"mock-private"')
+            with (
+                patch(
+                    "src.stores.settings_store._settings_store",
+                    SettingsStore(SettingsService()),
+                ),
+                patch("src.utils.config.get_settings_path", return_value=location),
+            ):
+                other = MainWindow()
+                self.addCleanup(other.deleteLater)
+                self.assertEqual(
+                    other.sidebar.model_combo.currentText(), "尚未配置模型"
+                )
+                message = other.statusBar().currentMessage()
+                self.assertIn("settings.json.bak", message)
+                self.assertNotIn("mock-private", message)
+                self.assertNotIn(root, message)
+                self.assertFalse(location.exists())
+
+    def test_import_temporarily_disables_translation_and_closing_discards_it(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as root:
+            pdf = Path(root) / "new.pdf"
+            pdf.write_bytes(b"%PDF-1.7")
+            self.window.show()
+            self.app.processEvents()
+            uploader = self.window.file_uploader
+            uploader.upload_area.files_dropped.emit([str(pdf)])
+            self.assertFalse(self.actions.start_button.isEnabled())
+            self.assertFalse(self.window.open_shortcut.isEnabled())
+            self.assertFalse(self.window.results_display.add_button.isEnabled())
+            uploader.cancel_button.click()
+            self.assertTrue(self.actions.start_button.isEnabled())
+            self.assertTrue(self.window.open_shortcut.isEnabled())
+            uploader.upload_area.files_dropped.emit([str(pdf)])
+            self.window.close()
+            self.app.processEvents()
+            self.assertFalse(uploader.importing)
+            self.assertEqual(len(self.store.uploaded_files), 1)
+
     def test_primary_action_stays_visible_at_minimum_size(self):
         self.window.resize(1000, 680)
         self.window.show()

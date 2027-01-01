@@ -3,6 +3,7 @@
 """
 
 from dataclasses import replace
+from pathlib import Path
 from threading import Lock
 from PySide6.QtCore import QObject, Signal, SignalInstance
 from typing import Optional, List, Dict, Any
@@ -30,6 +31,10 @@ class SettingsStore(QObject):
 
     def load(self) -> Settings:
         return self._service.load()
+
+    @property
+    def recovery_backup(self) -> Path | None:
+        return self._service.recovery_backup
 
     def save(self) -> None:
         settings = self.get_settings()

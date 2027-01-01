@@ -59,6 +59,7 @@ class AppSidebar(QWidget):
         grid.addWidget(self._field("目标语言", self.lang_out_combo), 0, 2)
 
         self.model_combo = QComboBox()
+        self.model_combo.setPlaceholderText("请选择翻译模型")
         self.model_combo.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
@@ -230,18 +231,18 @@ class AppSidebar(QWidget):
             self.model_combo.clear()
             if not models:
                 self.model_combo.addItem("尚未配置模型")
+                self.model_combo.setCurrentIndex(0)
                 self.model_combo.setEnabled(False)
             else:
                 self.model_combo.setEnabled(True)
                 for model_id, display_name in models:
                     self.model_combo.addItem(display_name, model_id)
                 index = self.model_combo.findData(selected_model_id)
-                self.model_combo.setCurrentIndex(index if index >= 0 else 0)
+                # Loading an old or partial configuration must never select a
+                # different endpoint or write normalized defaults to disk.
+                self.model_combo.setCurrentIndex(index)
 
         self.model_combo.setToolTip(self.model_combo.currentText())
-        current_model_id = self.model_combo.currentData()
-        if current_model_id and current_model_id != selected_model_id:
-            self._commit_model(current_model_id)
 
     def _on_model_changed(self, index: int) -> None:
         self.model_combo.setToolTip(self.model_combo.currentText())
