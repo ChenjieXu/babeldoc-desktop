@@ -39,6 +39,20 @@ class ReleaseConfigurationTests(unittest.TestCase):
             self.assertIn(f"'{version}'", ci)
         self.assertNotIn("'3.13'", ci)
 
+    def test_artifact_builds_disable_shared_uv_cache(self):
+        for name in ("ci.yml", "release.yml"):
+            path = PROJECT_ROOT / ".github/workflows" / name
+            steps = path.read_text(encoding="utf-8").split("\n      - ")
+            setups = [step for step in steps if "uses: astral-sh/setup-uv@" in step]
+            self.assertTrue(setups, name)
+            for index, step in enumerate(setups):
+                with self.subTest(workflow=name, setup=index):
+                    self.assertIn(
+                        "enable-cache: false",
+                        [line.strip() for line in step.splitlines()],
+                    )
+                    self.assertNotIn("cache-suffix:", step)
+
     def test_release_workflow_builds_all_desktop_targets_and_publishes_assets(self):
         workflow = (PROJECT_ROOT / ".github" / "workflows" / "release.yml").read_text(
             encoding="utf-8"
